@@ -306,7 +306,7 @@ if(location.protocol==='file:'||/^(localhost|127\.0\.0\.1)$/.test(location.hostn
 // 只下載 序／日期／品項數量／專師／醫師 欄，其他欄位不下載、不儲存。
 // ============================================================
 const LS='erCommission_v1';
-const APP_VER='2026.12.04e';
+const APP_VER='2026.12.04f';
 const PUBLIC_URL='https://leo005741010-byte.github.io/er-points/';   // 本機檔（file://）產生連結時用
 // ---- 個人查看模式 ----
 // 專師用的入口是 me.html（它載入這同一份程式、但先設 window.VIEW_ONLY）：只顯示本人的點數，
@@ -2221,7 +2221,7 @@ function showLed(pk,onlyB,cutIso){
   if(!bs.length) bs.push('');
   if(onlyB!=null&&hasB&&!bs.includes(onlyB)) bs.push(onlyB);
   $('dlg').innerHTML=`<h2>${esc(x.name)}<small class="mut" style="font-size:14px;font-weight:400;margin:0 2px 0 6px">${pk[0]==='n'?'專師':'醫師'}</small>・確認點數<button class="btn mini ghost" data-act="close">關閉</button></h2>`+
-    bs.map(b=>{ const cut=(onlyB!=null&&b===onlyB&&cutOfIso(cutIso))||cutFor(b), on=!hasB||onlyB==null||b===onlyB, eb=esc(b);
+    bs.map(b=>{ const cut=(onlyB!=null&&b===onlyB&&cutOfIso(cutIso))||cutOfIso(today()), on=!hasB||onlyB==null||b===onlyB, eb=esc(b);   // 算到：預設今天（2026-12-04 主任）；管理卡上自己改過「給到」才帶那天
       return `<div class="ledb${on?'':' off'}" data-lb="${eb}">`+
         `<label class="lbn">${hasB?`<input type="checkbox" class="led-ck" data-act="led-ck" data-b="${eb}"${on?' checked':''}>`:''}<b>${hasB?esc(bLabel(b)):'點數'}</b></label>`+
         `<label class="lbt">算到 <input type="date" class="led-to" data-act="led-to" data-b="${eb}" value="${isoOfCut(cut)}"></label>`+
@@ -2379,7 +2379,7 @@ function mgrCard(b,i,ca){
     `<div class="tw"><table class="ppl"><thead><tr><th class="l">姓名</th><th>這個月</th><th>已確認</th><th>之前月份<br>還沒確認</th><th>還沒確認<br><small>全部</small></th><th>到 ${ct}<br>要確認</th><th class="l"></th></tr></thead><tbody>`+
     M.ppl.map(x=>`<tr><td class="l nmc"><button class="nm" data-act="detail" data-k="${esc(x.pk)}" title="看逐筆明細">${esc(x.name)}</button> <small class="mut">${x.role==='n'?'專師':'醫師'}</small></td><td class="n sub" data-l="這個月">${fmt(x.pts)}</td><td class="n sub" data-l="已確認">${fmt(x.got)}</td>`+
       `<td class="n sub" data-l="之前月份還沒確認">${fmt(x.pre)}</td><td class="n sub" data-l="還沒確認（全部）">${fmt(x.left)}</td><td class="amt"><span class="mlab">到 ${ct} 要確認 </span>${x.cl?fmt(x.cl):'<span class="okc">✓</span>'}</td>`+
-      `<td class="st"><button class="btn mini${x.cl?'':' ghost'}" data-act="led" data-k="${esc(x.pk)}" data-b="${eb}" data-to="${cutIso}">${x.cl?'記一筆':'看紀錄'}</button>${x.ahead?` <span class="tag">先確認 ${fmt(x.ahead)}</span>`:''}</td></tr>`).join('')+
+      `<td class="st"><button class="btn mini${x.cl?'':' ghost'}" data-act="led" data-k="${esc(x.pk)}" data-b="${eb}"${mgTo[b]?` data-to="${cutIso}"`:''}>${x.cl?'記一筆':'看紀錄'}</button>${x.ahead?` <span class="tag">先確認 ${fmt(x.ahead)}</span>`:''}</td></tr>`).join('')+
     `<tr class="tot"><td class="l nmc">合計</td><td class="n sub" data-l="這個月">${fmt(M.npPts+M.docPts)}</td><td class="n sub" data-l="已確認">${fmt(M.ppl.reduce((t,x)=>t+x.got,0))}</td><td class="n sub" data-l="之前月份還沒確認">${fmt(M.pre)}</td><td class="n sub" data-l="還沒確認（全部）">${fmt(M.left)}</td><td class="amt">${fmt(clN+clD)}</td><td class="st"></td></tr></tbody></table></div>`
     :`<div class="mut">這個月還沒有${eb}的品項</div>`;
   // ---- 明細（這個廠牌的品項）----
