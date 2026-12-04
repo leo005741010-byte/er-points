@@ -183,6 +183,26 @@ input[type=date]{font:inherit;font-size:14px;border:1px solid #c7d2df;border-rad
 .payto{font-size:14px;font-weight:600;color:var(--navy-dark);display:inline-flex;align-items:center;gap:6px}
 .payto input{font-weight:700;color:var(--navy-dark);border-color:#8fb1d6}
 .mlab{display:none}   /* 手機一人一塊時，數字前面補上欄名 */
+/* 確認點數視窗：每個廠牌一塊（勾、算到、還沒確認、這次確認）；手機兩行、電腦一行，不用左右捲 */
+.ledb{display:grid;grid-template-columns:130px auto minmax(0,1fr) auto;grid-template-areas:"n t l i";gap:8px 12px;align-items:center;padding:10px 2px;border-bottom:1px solid var(--line)}
+.ledb .lbn{grid-area:n;font-size:16px;display:flex;align-items:center;gap:8px;cursor:pointer;color:var(--navy-dark)}
+.ledb .lbn input{width:20px;height:20px;margin:0}
+.ledb .lbl{grid-area:l;text-align:right;font-size:13px;color:var(--mut);white-space:nowrap}
+.ledb .lbl b,.ledb .lbi>b{font-size:18px;color:var(--navy-dark);margin-left:6px;font-variant-numeric:tabular-nums}
+.ledb .lbt{grid-area:t;font-size:13px;color:var(--mut);display:flex;align-items:center;gap:6px;white-space:nowrap}
+.ledb .lbi{grid-area:i;font-size:13px;color:var(--mut);display:flex;align-items:center;justify-content:flex-end;gap:6px;white-space:nowrap}
+.ledb .lbi input{width:96px;font-size:16px;font-weight:700;color:var(--navy-dark);border-color:#8fb1d6;background:#fbfdff}
+.ledb.off .lbl,.ledb.off .lbt,.ledb.off .lbi{opacity:.4}
+.ledb.tot{grid-template-columns:130px minmax(0,1fr) auto;grid-template-areas:"n l i";background:#f4f7fb;border-radius:8px;border-bottom:none;margin-top:8px;padding:10px}
+@media (max-width:640px){
+  .dlg{padding:16px 12px}
+  /* 手機：第一行＝廠牌＋算到、第二行＝還沒確認＋這次確認 */
+  .ledb{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"n t" "l i"}
+  .ledb .lbl{text-align:left}
+  .ledb .lbt{justify-content:flex-end}
+  .ledb.tot{grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"n l i"}
+  .ledb.tot .lbl{text-align:right}
+}
 /* 廠牌管理卡裡面的小段落（明細、各月合計）：可收合、預設收起 */
 details.sub{border-top:1px solid var(--line);margin-top:14px;padding-top:10px}
 details.sub>summary{cursor:pointer;font-weight:700;color:var(--navy-dark);font-size:14.5px;list-style:none;display:flex;gap:10px;align-items:center}
@@ -286,7 +306,7 @@ if(location.protocol==='file:'||/^(localhost|127\.0\.0\.1)$/.test(location.hostn
 // 只下載 序／日期／品項數量／專師／醫師 欄，其他欄位不下載、不儲存。
 // ============================================================
 const LS='erCommission_v1';
-const APP_VER='2026.12.04d';
+const APP_VER='2026.12.04e';
 const PUBLIC_URL='https://leo005741010-byte.github.io/er-points/';   // 本機檔（file://）產生連結時用
 // ---- 個人查看模式 ----
 // 專師用的入口是 me.html（它載入這同一份程式、但先設 window.VIEW_ONLY）：只顯示本人的點數，
@@ -1565,8 +1585,8 @@ function ensureBrandTrend(){
       const ds=dailySums(key,(r,c)=>Object.keys(r.it).reduce((x,pid)=>x+(brandOf(pid)===b?pidVal(r,c,live,pid,'price'):0),0));
       for(let d=1;d<=ds.D;d++) cum[d]=cum[d-1]+ds.sum[d];
       return {ds,cum,daily:1}; };
-    // 廠牌管理卡的兩塊大磚：給的點數、公積點數（還沒記的月份不畫）
-    if(!TREND['rv:'+b]){ TREND['rv:'+b]={title:b+'給的點數',unit:'點',get:k=>mgrBase(b,k).tot,mgr:b}; TREND['gj:'+b]={title:b+' 公積點數',unit:'點',get:k=>{ const G=gjBal(b,k); return G?G.bal:null; },mgr:b}; }
+    // 各廠牌給的點數（主畫面磚、管理卡大磚；還沒記的月份不畫）
+    if(!TREND['rv:'+b]) TREND['rv:'+b]={title:b+'給的點數',unit:'點',get:k=>mgrBase(b,k).tot,mgr:b};
   });
 }
 // 專師個人頁的各廠牌點數磚：TREND／MTD 的鍵是「myb:廠牌」（值和主任頁專師點數表的廠牌欄一樣，見 npByBrand）
@@ -1738,17 +1758,15 @@ function showTrend(m){
     // 「原始總點數」也一樣：最上面先看這個月各廠牌各多少
     ((m==='vendor'||m==='cost')&&!VIEW&&cur&&state.data.months[cur]&&brandList().length?(()=>{ const mh=mixHtml(brandParts(calcMonth(cur)[m==='cost'?'bc':'bv']).map(x=>({label:x.name,note:x.note,v:x.v,c:x.c})));
       return mh?`<div class="cumh">${keyLabel(cur)}・各廠牌的${m==='cost'?'原始總點數':'總點數'}</div>${mh}`:''; })():'')+
-    // 廠牌管理卡：給的點數＝這個月每一筆各多少；公積點數＝給的點數分成專師、醫師、公積
-    (T.mgr&&!VIEW&&cur?(()=>{
-      if(/^rv:/.test(m)){ const M=mgrBase(T.mgr,cur); if(M.tot==null) return '';
-        const mh=mixHtml(M.rv.map((x,i)=>({label:`${shortDate(x.at)||x.at} 收到`,note:`算到 ${mdTxt(cur,x.to||M.D)}${x.note?'・'+x.note:''}`,v:Number(x.amt)||0,c:PCOLOR[i%PCOLOR.length]})));
-        return mh?`<div class="cumh">${keyLabel(cur)}・每一筆</div>${mh}`:''; }
-      const G=gjBal(T.mgr,cur); if(!G) return '';   // 公積點數：上月留下＋這個月給的，分成已確認（專師／醫師）與留下的公積
-      const mh=mixHtml([{label:'已確認（專師）',v:G.M.cfN,c:'#1a4a7a'},{label:'已確認（醫師）',v:G.M.cfD,c:'#c0504d'},{label:'公積點數',v:Math.max(0,G.bal),c:'#2e9e6b'}]);
-      return mh?`<div class="cumh">${keyLabel(cur)}・${esc(gjTxt(G))}</div>${mh}`:''; })():'')+
-    (m==='gj'&&!VIEW&&cur?(()=>{ const x={}, L=brandList().map(b=>({b,G:gjBal(b,cur,x)})).filter(z=>z.G);
-      const mh=mixHtml(L.map(z=>({label:z.b,note:gjTxt(z.G),v:Math.max(0,z.G.bal),c:brandColor(z.b)})));
-      return mh?`<div class="cumh">${keyLabel(cur)}・各廠牌</div>${mh}`:''; })():'');
+    // 廠牌給的點數：這個月每一筆各多少
+    (T.mgr&&!VIEW&&cur&&/^rv:/.test(m)?(()=>{ const M=mgrBase(T.mgr,cur); if(M.tot==null) return '';
+      const mh=mixHtml(M.rv.map((x,i)=>({label:`${shortDate(x.at)||x.at} 收到`,note:`算到 ${mdTxt(cur,x.to||M.D)}${x.note?'・'+x.note:''}`,v:Number(x.amt)||0,c:PCOLOR[i%PCOLOR.length]})));
+      return mh?`<div class="cumh">${keyLabel(cur)}・每一筆</div>${mh}`:''; })():'')+
+    // 公積點數（各廠牌合併，2026-12-04 起只有主畫面這一塊）：這個月各廠牌各多少（可能是負的，所以用表不用橫條）
+    (m==='gj'&&!VIEW&&cur?(()=>{ const x={}, L=brandList().map(b=>({b,G:gjBal(b,cur,x)})).filter(z=>z.G); if(!L.length) return '';
+      return `<div class="cumh">${keyLabel(cur)}・各廠牌</div><div class="tw"><table><tbody>`+
+        L.map(z=>`<tr><td class="l" style="white-space:normal"><b>${esc(z.b)}</b><div class="estit">${esc(gjTxt(z.G))}</div></td><td class="amt">${z.G.bal<0?`<span class="bad">${fmt(z.G.bal)}</span>`:fmt(z.G.bal)}</td></tr>`).join('')+
+        `<tr class="tot"><td class="l">合計</td><td class="amt">${fmt(L.reduce((t,z)=>t+z.G.bal,0))}</td></tr></tbody></table></div>`; })():'');
   $('dlg').innerHTML=`<h2>${T.title}${cumH?'':'・逐月趨勢'}<button class="btn mini ghost" data-act="close">關閉</button></h2>
     ${whoH}${cumH}${pts.length?lineSvg(pts,cur):'<div class="empty">還沒有資料</div>'}
     <div class="tw"><table><thead><tr><th class="l">月份</th><th>${T.title}</th><th>較上月</th></tr></thead><tbody>`+
@@ -2161,25 +2179,26 @@ function showLedAll(role,onlyB,cutIso){
   const ca=cumAll(), L=Object.values(ca).filter(x=>(role==='all'?x.role==='n'||x.role==='d':x.role===role)), hasB=brandList().length>0;
   const bs=(hasB?[...brandList(),'']:['']).filter(b=>L.some(x=>(x.lB[b]||0)>0||(onlyB!=null&&b===onlyB)));
   const who=role==='n'?'專師':role==='d'?'醫師':'專師、醫師';
-  $('dlg').innerHTML=`<h2>${who}全部確認<button class="btn mini ghost" data-act="close">關閉</button></h2>
-    <div class="tw"><table><thead><tr><th class="l">${hasB?'廠牌':''}</th><th class="l">算到</th><th>還沒確認</th><th>位數</th><th>確認</th></tr></thead><tbody>`+
-    bs.map(b=>{ const cut=(onlyB!=null&&b===onlyB&&cutOfIso(cutIso))||cutFor(b);
-      return `<tr data-lab="${esc(b)}"><td class="l"><b>${esc(bLabel(b))}</b></td><td class="l"><input type="date" class="la-to" data-act="la-to" data-b="${esc(b)}" value="${isoOfCut(cut)}"></td>`+
-        `<td class="n" data-c="tot"></td><td class="n" data-c="n"></td><td class="n"><input type="checkbox" class="la-b" data-b="${esc(b)}"${onlyB==null||b===onlyB?' checked':''}></td></tr>`; }).join('')+`</tbody></table></div>
-    <div class="row" style="margin:8px 0">確認日 <input type="date" id="la-at" value="${today()}"><button class="btn" data-act="led-all-save" data-role="${role}">儲存</button><button class="btn ghost" data-act="close">取消</button></div>`;
+  // 每個廠牌一塊（同確認點數視窗的排法，手機不用左右捲）：勾、算到、還沒確認、幾位
+  $('dlg').innerHTML=`<h2>${who}全部確認<button class="btn mini ghost" data-act="close">關閉</button></h2>`+
+    bs.map(b=>{ const cut=(onlyB!=null&&b===onlyB&&cutOfIso(cutIso))||cutFor(b), on=onlyB==null||b===onlyB, eb=esc(b);
+      return `<div class="ledb${on?'':' off'}" data-lab="${eb}"><label class="lbn"><input type="checkbox" class="la-b" data-act="la-ck" data-b="${eb}"${on?' checked':''}><b>${esc(bLabel(b))}</b></label>`+
+        `<label class="lbt">算到 <input type="date" class="la-to" data-act="la-to" data-b="${eb}" value="${isoOfCut(cut)}"></label>`+
+        `<span class="lbl">還沒確認<b data-c="tot"></b></span><span class="lbi"><b data-c="n"></b> 位</span></div>`; }).join('')+
+    `<div class="row" style="margin:10px 0 4px">確認日 <input type="date" id="la-at" value="${today()}"><button class="btn" data-act="led-all-save" data-role="${role}">儲存</button><button class="btn ghost" data-act="close">取消</button></div>`;
   _ledAll={role,L}; bs.forEach(b=>ledAllRow(b));
   $('mask').classList.add('on');
 }
 let _ledAll=null;
 function ledAllRow(b){
-  const tr=[...document.querySelectorAll('#dlg tr[data-lab]')].find(t=>t.dataset.lab===b); if(!tr||!_ledAll) return;
+  const tr=[...document.querySelectorAll('#dlg [data-lab]')].find(t=>t.dataset.lab===b); if(!tr||!_ledAll) return;
   const cut=cutOfIso(tr.querySelector('.la-to').value)||cutFor(b), v=_ledAll.L.map(x=>cutLeft(x,b,cut));
   tr.querySelector('[data-c=tot]').textContent=fmt(v.reduce((t,a)=>t+a,0)); tr.querySelector('[data-c=n]').textContent=v.filter(a=>a>0).length;
 }
 function ledAllSave(role){
   _cutMemo={};
   const ca=cumAll(), hasB=brandList().length>0, at=($('la-at')||{}).value||today(), sel={};
-  [...document.querySelectorAll('#dlg tr[data-lab]')].forEach(tr=>{ const b=tr.dataset.lab; if(tr.querySelector('.la-b').checked) sel[b]=cutOfIso(tr.querySelector('.la-to').value)||cutFor(b); });
+  [...document.querySelectorAll('#dlg [data-lab]')].forEach(tr=>{ const b=tr.dataset.lab; if(tr.querySelector('.la-b').checked) sel[b]=cutOfIso(tr.querySelector('.la-to').value)||cutFor(b); });
   const bs=Object.keys(sel); if(!bs.length){ alert('請勾要確認的廠牌。'); return; }
   const list=Object.values(ca).filter(x=>(role==='all'?x.role==='n'||x.role==='d':x.role===role)).map(x=>{ const add={}, to={};
     bs.forEach(b=>{ const l=cutLeft(x,b,sel[b]); if(l>0){ add[b]=l; to[b]=isoOfCut(sel[b]); } }); return {x,add,to,amt:sumVals(add)}; }).filter(z=>z.amt>0);
@@ -2192,54 +2211,64 @@ function ledAllSave(role){
 }
 // 確認紀錄的各廠牌：「（廠牌） 1,147（到 12/1）」
 const recBTxt=r=>Object.keys(r.b||{}).filter(b=>r.b[b]).sort(brandSort).map(b=>`${esc(b||'未選廠牌')} ${fmt(r.b[b])}${r.to&&r.to[b]&&cutOfIso(r.to[b])?`（到 ${cutTxt(cutOfIso(r.to[b]))}）`:''}`).join('、');
-// 記一筆：每個廠牌一列＝算到（日期）、到那天的點數、已確認、還沒確認、這次確認（預設＝到那天還沒確認的；醫師 1,000 以上取千位）
-let _ledPk=null, _ledOnly=null;
+// 確認點數視窗（2026-12-04 主任：只要看到那天還沒確認的，不用看已確認；自己填這次要確認多少、預設最大值；可以選要不要跟其他廠牌一起確認）
+// 每個廠牌一塊＝勾不勾（一起確認）、算到（日期）、到那天還沒確認的、這次確認（預設＝到那天還沒確認的全部，醫師也是）。
+// 從廠牌管理卡打開時只先勾那個廠牌，其他廠牌要一起確認就勾起來。確認紀錄收在最下面（預設收起，要取消某一筆才打開）
+let _ledPk=null, _ledOnly=null, _ledCut=null;
 function showLed(pk,onlyB,cutIso){
-  _cutMemo={}; _ledPk=pk; _ledOnly=onlyB==null?null:onlyB;
+  _cutMemo={}; _ledPk=pk; _ledOnly=onlyB==null?null:onlyB; _ledCut=cutIso||null;
   const x=cumOf(pk), k=esc(pk), hasB=brandList().length>0, bs=hasB?ledBrands(x):[''];
   if(!bs.length) bs.push('');
   if(onlyB!=null&&hasB&&!bs.includes(onlyB)) bs.push(onlyB);
-  $('dlg').innerHTML=`<h2>${esc(x.name)}・${pk[0]==='n'?'專師':'醫師'}累積點數<button class="btn mini ghost" data-act="close">關閉</button></h2>
-    <div class="tw"><table><thead><tr><th class="l">${hasB?'廠牌':''}</th><th class="l">算到</th><th>到那天的點數</th><th>已確認</th><th>還沒確認</th><th>這次確認</th></tr></thead><tbody>`+
-    bs.map(b=>{ const cut=(onlyB!=null&&b===onlyB&&cutOfIso(cutIso))||cutFor(b);
-      return `<tr data-lb="${esc(b)}"><td class="l"><b>${esc(bLabel(b))}</b></td><td class="l"><input type="date" class="led-to" data-act="led-to" data-b="${esc(b)}" value="${isoOfCut(cut)}"></td>`+
-        `<td class="n" data-c="pts"></td><td class="n">${fmt(hasB?(x.pB[b]||0):x.paid)}</td><td class="n" data-c="left"></td>`+
-        `<td class="n"><input type="number" class="led-in" data-b="${esc(b)}" inputmode="numeric" min="0" step="1" style="width:110px"></td></tr>`; }).join('')+
-    `<tr class="tot"><td class="l">合計</td><td></td><td class="n" id="led-pts"></td><td class="n">${fmt(x.paid)}</td><td class="n" id="led-left"></td><td class="amt" id="led-sum"></td></tr></tbody></table></div>
-    <div class="sub2">全部累積 ${fmt(x.total)}・尚未確認 ${fmt(x.left)}</div>
-    <div class="row" style="margin:8px 0">確認日 <input type="date" id="led-at" value="${today()}"><input type="text" id="led-note" placeholder="備註（可不填）" autocomplete="off" style="flex:1;min-width:120px">
+  $('dlg').innerHTML=`<h2>${esc(x.name)}<small class="mut" style="font-size:14px;font-weight:400;margin:0 2px 0 6px">${pk[0]==='n'?'專師':'醫師'}</small>・確認點數<button class="btn mini ghost" data-act="close">關閉</button></h2>`+
+    bs.map(b=>{ const cut=(onlyB!=null&&b===onlyB&&cutOfIso(cutIso))||cutFor(b), on=!hasB||onlyB==null||b===onlyB, eb=esc(b);
+      return `<div class="ledb${on?'':' off'}" data-lb="${eb}">`+
+        `<label class="lbn">${hasB?`<input type="checkbox" class="led-ck" data-act="led-ck" data-b="${eb}"${on?' checked':''}>`:''}<b>${hasB?esc(bLabel(b)):'點數'}</b></label>`+
+        `<label class="lbt">算到 <input type="date" class="led-to" data-act="led-to" data-b="${eb}" value="${isoOfCut(cut)}"></label>`+
+        `<span class="lbl">還沒確認<b data-c="left"></b></span>`+
+        `<label class="lbi">這次確認 <input type="number" class="led-in" data-b="${eb}" inputmode="numeric" min="0" step="1"${on?'':' disabled'}></label></div>`; }).join('')+
+    `<div class="ledb tot"><span class="lbn"><b>合計</b></span><span class="lbl">還沒確認<b id="led-left"></b></span><span class="lbi">這次確認<b id="led-sum"></b></span></div>
+    <div class="row" style="margin:10px 0 4px">確認日 <input type="date" id="led-at" value="${today()}"><input type="text" id="led-note" placeholder="備註（可不填）" autocomplete="off" style="flex:1;min-width:120px">
       <button class="btn" data-act="led-add" data-k="${k}">儲存</button></div>
-    <div class="cumh">確認紀錄</div>
+    <details class="sub"><summary><span>確認紀錄</span><span class="sum-amt">${x.recs.length} 筆</span></summary>
     <div class="tw"><table><thead><tr><th class="l">日期</th>${hasB?'<th class="l">各廠牌</th>':''}<th>點數</th><th class="l">備註</th><th></th></tr></thead><tbody>`+
     (x.recs.slice().reverse().map(r=>`<tr><td class="l">${esc(r.at)}</td>${hasB?`<td class="l" style="white-space:normal">${r.b?recBTxt(r):'<span class="mut">—</span>'}</td>`:''}<td class="n">${fmt(r.amt)}</td><td class="l" style="white-space:normal">${esc(r.note)}</td><td class="n"><button class="btn mini ghost" data-act="led-del" data-k="${k}" data-id="${esc(r.id)}">刪除</button></td></tr>`).join('')||
-     `<tr><td class="l mut" colspan="${hasB?5:4}">還沒有確認紀錄</td></tr>`)+'</tbody></table></div>';
+     `<tr><td class="l mut" colspan="${hasB?5:4}">還沒有確認紀錄</td></tr>`)+'</tbody></table></div></details>';
   bs.forEach(b=>ledRow(b,true));
   $('mask').classList.add('on');
 }
-// 某個廠牌那一列照「算到」重算；setIn＝這次確認改成預設值
+const ledBox=b=>[...document.querySelectorAll('#dlg [data-lb]')].find(t=>t.dataset.lb===b);
+// 某個廠牌那一塊照「算到」重算；setIn＝這次確認改成預設值（到那天還沒確認的全部）
 function ledRow(b,setIn){
-  const tr=[...document.querySelectorAll('#dlg tr[data-lb]')].find(t=>t.dataset.lb===b); if(!tr||!_ledPk) return;
+  const tr=ledBox(b); if(!tr||!_ledPk) return;
   const x=cumOf(_ledPk), hasB=brandList().length>0, cut=cutOfIso(tr.querySelector('.led-to').value)||cutFor(b);
-  const pts=hasB?cutPtsOf(x,b,cut):Object.values((cutPts(cut)[x.pk])||{}).reduce((t,v)=>t+v,0), left=Math.max(0,pts-(hasB?(x.pB[b]||0):x.paid));
-  tr.querySelector('[data-c=pts]').textContent=fmt(pts); tr.querySelector('[data-c=left]').textContent=fmt(left);
-  if(setIn){ const v=_ledOnly!=null&&b!==_ledOnly?0:ledDefFor(_ledPk,left); tr.querySelector('.led-in').value=v||''; }
-  let tp=0, tl=0; document.querySelectorAll('#dlg tr[data-lb]').forEach(t=>{ tp+=Number(String(t.querySelector('[data-c=pts]').textContent).replace(/,/g,''))||0; tl+=Number(String(t.querySelector('[data-c=left]').textContent).replace(/,/g,''))||0; });
-  if($('led-pts')) $('led-pts').textContent=fmt(tp); if($('led-left')) $('led-left').textContent=fmt(tl);
+  const pts=hasB?cutPtsOf(x,b,cut):sumVals((cutPts(cut)[x.pk])||{}), left=Math.max(0,pts-(hasB?(x.pB[b]||0):x.paid));
+  tr.dataset.left=left; tr.querySelector('[data-c=left]').textContent=fmt(left);
+  if(setIn) tr.querySelector('.led-in').value=left||'';
+  let tl=0; document.querySelectorAll('#dlg [data-lb]').forEach(t=>{ tl+=Number(t.dataset.left)||0; });
+  if($('led-left')) $('led-left').textContent=fmt(tl);
   ledSum();
 }
-function ledSum(){ const el=$('led-sum'); if(!el) return; let t=0; document.querySelectorAll('#dlg .led-in').forEach(i=>{ t+=Math.round(Number(i.value)||0); }); el.textContent=fmt(t); }
+// 勾／不勾「一起確認」：不勾的那一塊變淡、這次確認不算進去
+function ledCk(b,on){
+  const tr=ledBox(b); if(!tr) return; const i=tr.querySelector('.led-in');
+  tr.classList.toggle('off',!on); i.disabled=!on; if(on&&!i.value) i.value=Number(tr.dataset.left)||'';
+  ledSum();
+}
+function ledSum(){ const el=$('led-sum'); if(!el) return; let t=0; document.querySelectorAll('#dlg .led-in').forEach(i=>{ if(!i.disabled) t+=Math.round(Number(i.value)||0); }); el.textContent=fmt(t); }
 function ledAdd(pk){
-  const x=cumOf(pk), hasB=brandList().length>0, at=($('led-at')||{}).value||today(), note=String(($('led-note')||{}).value||'').trim(), add={};
-  let amt=0, neg=false; document.querySelectorAll('#dlg .led-in').forEach(i=>{ const v=Math.round(Number(i.value)||0); if(v<0) neg=true; if(v>0){ add[i.dataset.b]=v; amt+=v; } });
+  const x=cumOf(pk), hasB=brandList().length>0, at=($('led-at')||{}).value||today(), note=String(($('led-note')||{}).value||'').trim(), add={}, to={}, over=[];
+  let amt=0, neg=false;
+  document.querySelectorAll('#dlg [data-lb]').forEach(tr=>{ const i=tr.querySelector('.led-in'); if(!i||i.disabled) return;
+    const b=tr.dataset.lb, v=Math.round(Number(i.value)||0); if(v<0) neg=true; if(!(v>0)) return;
+    add[b]=v; amt+=v; const tv=tr.querySelector('.led-to').value; if(cutOfIso(tv)) to[b]=tv; if(v>(Number(tr.dataset.left)||0)) over.push(bLabel(b)); });
   if(neg){ alert('這次確認的點數不能是負的。'); return; }
-  if(!(amt>0)){ alert('請輸入這次確認的點數。'); return; }
-  const over=Object.keys(add).filter(b=>add[b]>(hasB?(x.lB[b]||0):x.left)).map(bLabel);
-  if(!confirm(`記一筆「${x.name}」的確認？\n\n${Object.keys(add).sort(brandSort).map(b=>`${bLabel(b)}：${fmt(add[b])}`).join('\n')}\n\n合計 ${fmt(amt)} 點・確認日 ${at}${note?`\n備註：${note}`:''}`+
-    (over.length?`\n\n⚠ ${over.join('、')}比尚未確認的多`:''))) return;
-  const rec={pk,amt,at,note,t:Date.now()}; if(hasB){ rec.b=add; const to={};
-    document.querySelectorAll('#dlg tr[data-lb]').forEach(tr=>{ const b=tr.dataset.lb, v=tr.querySelector('.led-to').value; if(add[b]&&cutOfIso(v)) to[b]=v; }); if(Object.keys(to).length) rec.to=to; }
+  if(!(amt>0)){ alert('請勾要確認的廠牌，並填這次確認的點數。'); return; }
+  if(!confirm(`記一筆「${x.name}」的確認？\n\n${Object.keys(add).sort(brandSort).map(b=>`${bLabel(b)}${to[b]?`（算到 ${cutTxt(cutOfIso(to[b]))}）`:''}：${fmt(add[b])}`).join('\n')}\n\n合計 ${fmt(amt)} 點・確認日 ${at}${note?`\n備註：${note}`:''}`+
+    (over.length?`\n\n⚠ ${over.join('、')}比算到那天還沒確認的多`:''))) return;
+  const rec={pk,amt,at,note,t:Date.now()}; if(hasB){ rec.b=add; if(Object.keys(to).length) rec.to=to; }
   state.led['L'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)]=rec;
-  saveState(); renderAll(); showLed(pk,_ledOnly);
+  saveState(); renderAll(); showLed(pk,_ledOnly,_ledCut);
 }
 async function ledDel(pk,id){
   const r=cumOf(pk).recs.find(z=>z.id===id); if(!r) return;
@@ -2254,7 +2283,7 @@ async function ledDel(pk,id){
 // ---------- 廠牌管理卡（2026-12-03：原本只在電腦本機的廠牌管理頁併進來，手機也能用）----------
 // 在「其他設定」勾選的廠牌（cfg.mgr），每個月有一張管理卡：
 //  ・廠牌給的點數：主任自己記（可以分幾次，每筆記收到那天、算到幾號），存在 state.rv，跟著加密同步
-//  ・公積點數＝廠牌給的點數－這個月這個廠牌已確認的點數（2026-12-03 主任指定；專師＝那個月的確認，醫師＝累積確認照月份由舊到新分到那個月的）
+//  ・公積點數（gjBal）照算，但 2026-12-04 起管理卡上不顯示，只在主畫面合併成一塊「公積點數」磚
 //  ・每個人：這個月這個廠牌的點數、已確認、之前月份還沒確認的；按「確認…」就是專師點數／醫師累積點數的同一個確認視窗
 //  ・先確認＝已經確認、但超過廠牌給到那天為止該有的部分（廠牌還沒給到的日子先確認了）
 const mgrOn=b=>!!(state.cfg.mgr&&state.cfg.mgr.m&&state.cfg.mgr.m[b]);
@@ -2325,20 +2354,16 @@ function mgrCard(b,i,ca){
   const vs=(v,p)=>v!=null&&p?`<div class="s">較上月 ${pctHtml(pctVs(v,p))}</div>`:'';
   const cnt={}; M.rows.forEach(r=>M.pids.forEach(pid=>{ if(r.it[pid]) cnt[pid]=(cnt[pid]||0)+r.it[pid]; }));
   const cntTxt=M.pids.filter(pid=>cnt[pid]).map(pid=>`${esc(prodName(pid))} ${cnt[pid]}`).join('・');
-  // ---- 數字磚：上面兩塊大磚＝給的點數、公積點數 ----
-  const t1=`<div class="tile big clk" data-act="trend" data-m="${esc('rv:'+b)}" role="button"><span class="tg">📈</span><div class="v${M.tot==null?' mut':''}">${M.tot==null?'—':fmt(M.tot)}</div><div class="l">${eb}給的點數</div>`+
+  // ---- 數字磚：上面一塊大磚＝給的點數（公積點數 2026-12-04 主任：不用每個管理卡都有，只看主畫面合併的那塊）----
+  const t1=`<div class="tile big clk" data-act="trend" data-m="${esc('rv:'+b)}" role="button" style="grid-column:1/-1"><span class="tg">📈</span><div class="v${M.tot==null?' mut':''}">${M.tot==null?'—':fmt(M.tot)}</div><div class="l">${eb}給的點數</div>`+
     `<div class="s">${M.tot==null?'這個月還沒記':`算到 ${mdTxt(k,M.C)}・${M.rv.length} 筆`}</div>${M.tot!=null?vs(M.tot,pv.tot):''}`+
     `<div class="s"><button class="btn mini outline" data-act="rv-open" data-b="${eb}" style="margin-top:4px">✎ 記一筆</button></div></div>`;
-  const gx={ca,cb:{}}, G=gjBal(b,k,gx);
-  const t2=!G?`<div class="tile big"><div class="v mut">—</div><div class="l">公積點數</div><div class="s">等記下${eb}給的點數</div></div>`
-    :`<div class="tile big clk${G.bal<0?' due':''}" data-act="trend" data-m="${esc('gj:'+b)}" role="button"><span class="tg">📈</span><div class="v">${fmt(G.bal)}</div><div class="l">公積點數</div>`+
-      `<div class="s">${esc(gjTxt(G))}</div></div>`;
   const nN=M.ppl.filter(x=>x.role==='n'&&x.pts).length, nD=M.ppl.filter(x=>x.role==='d'&&x.pts).length;
   // 給到幾號：預設＝這個廠牌最近一次記的給的點數算到那天，可以在「每個人」上面改；每個人到那天還沒確認的（累積：之前月份＋那天以前）
   const cut=cutOfIso(mgTo[b])||cutFor(b), cutIso=isoOfCut(cut);
   M.ppl.forEach(x=>{ x.cl=ca[x.pk]?cutLeft(ca[x.pk],b,cut):0; });
   const clN=M.ppl.reduce((t,x)=>t+(x.role==='n'?x.cl:0),0), clD=M.ppl.reduce((t,x)=>t+(x.role==='d'?x.cl:0),0);
-  const tiles=`<div class="tiles sales">${t1}${t2}</div>
+  const tiles=`<div class="tiles sales">${t1}</div>
     <div class="tiles"><div class="tile clk ${clN+clD?'due':'ok'}" data-act="led-all" data-role="all" data-b="${eb}" data-to="${cutIso}" role="button"><span class="tg">➜</span><div class="l">給到 ${cutTxt(cut)} 要確認</div><div class="v">${clN+clD?fmt(clN+clD):'✓'}</div><div class="s">專師 ${fmt(clN)}・醫師 ${fmt(clD)}</div></div>
       <div class="tile"><div class="l">專師點數</div><div class="v">${fmt(M.npPts)}</div><div class="s">${nN} 位${cntTxt?'　'+cntTxt:''}</div></div>
       <div class="tile"><div class="l">醫師點數</div><div class="v">${fmt(M.docPts)}</div><div class="s">${nD} 位</div></div>
@@ -2364,16 +2389,16 @@ function mgrCard(b,i,ca){
         `<td class="l" style="white-space:normal">${M.pids.filter(pid=>r.it[pid]).map(pid=>`${esc(prodName(pid))} × ${r.it[pid]}`).join('、')}</td><td class="l">${esc(r.np)||'<span class="bad">未填</span>'}</td><td class="l">${esc(r.doc)||'<span class="bad">未填</span>'}</td></tr>`; }).join('')||
      '<tr><td class="l mut" colspan="5">沒有紀錄</td></tr>')+'</tbody></table></div>';
   // ---- 各月合計 ----
-  const ks=allKeys().filter(x=>state.data.months[x]&&(mgrBase(b,x).rows.length||rvList(b,x).length)), T={tot:0,np:0,doc:0,gj:null,now:0};
-  const yH=ks.length?`<div class="tw"><table><thead><tr><th class="l">月份</th><th>${eb}給的點數</th><th>專師點數</th><th>醫師點數</th><th>公積點數</th><th>還沒確認</th></tr></thead><tbody>`+
-    ks.map(x=>{ const Y=x===k?M:mgrOf(b,x,ca), YG=gjBal(b,x,gx); if(Y.tot!=null) T.tot+=Y.tot; if(YG) T.gj=YG.bal; T.np+=Y.npPts; T.doc+=Y.docPts; T.now+=Y.now;
+  const ks=allKeys().filter(x=>state.data.months[x]&&(mgrBase(b,x).rows.length||rvList(b,x).length)), T={tot:0,np:0,doc:0,now:0};
+  const yH=ks.length?`<div class="tw"><table><thead><tr><th class="l">月份</th><th>${eb}給的點數</th><th>專師點數</th><th>醫師點數</th><th>還沒確認</th></tr></thead><tbody>`+
+    ks.map(x=>{ const Y=x===k?M:mgrOf(b,x,ca); if(Y.tot!=null) T.tot+=Y.tot; T.np+=Y.npPts; T.doc+=Y.docPts; T.now+=Y.now;
       return `<tr${x===k?' class="tot"':''}><td class="l">${keyLabel(x)}${Y.tot!=null&&Y.C<Y.D?`<span class="est">算到 ${mdTxt(x,Y.C)}</span>`:''}</td><td class="n">${Y.tot!=null?fmt(Y.tot):'<span class="mut">還沒記</span>'}</td>`+
-        `<td class="n">${fmt(Y.npPts)}</td><td class="n">${fmt(Y.docPts)}</td><td class="n">${YG?`<span${YG.bal<0?' class="bad"':''}>${fmt(YG.bal)}</span>`:'—'}</td><td class="n">${Y.now?`<span class="bad">${fmt(Y.now)}</span>`:'<span class="okc">✓</span>'}</td></tr>`; }).join('')+
-    `<tr class="tot"><td class="l">累計</td><td class="n">${fmt(T.tot)}</td><td class="n">${fmt(T.np)}</td><td class="n">${fmt(T.doc)}</td><td class="n">${T.gj==null?'—':fmt(T.gj)}</td><td class="n">${T.now?`<span class="bad">${fmt(T.now)}</span>`:'✓'}</td></tr></tbody></table></div>`:'';
+        `<td class="n">${fmt(Y.npPts)}</td><td class="n">${fmt(Y.docPts)}</td><td class="n">${Y.now?`<span class="bad">${fmt(Y.now)}</span>`:'<span class="okc">✓</span>'}</td></tr>`; }).join('')+
+    `<tr class="tot"><td class="l">累計</td><td class="n">${fmt(T.tot)}</td><td class="n">${fmt(T.np)}</td><td class="n">${fmt(T.doc)}</td><td class="n">${T.now?`<span class="bad">${fmt(T.now)}</span>`:'✓'}</td></tr></tbody></table></div>`:'';
   const sub=(id,title,sum,body)=>`<details class="sub" data-sec="${esc(id)}"${isOpen(id)?' open':''}><summary><span>${title}</span>${sum?`<span class="sum-amt">${sum}</span>`:''}</summary>${body}</details>`;
   const sid='mg:'+b;
   return `<details class="card sec" data-sec="${esc(sid)}"${isOpen(sid)?' open':''}><summary><span>${eb} 管理</span>`+
-    `<span class="sum-amt">${[M.tot!=null?`給的 ${fmt(M.tot)}`:'這個月還沒記給的點數',G?`公積 ${fmt(G.bal)}`:''].filter(Boolean).join('・')}</span>${M.left?`<span class="tag no">還沒確認 ${fmt(M.left)}</span>`:'<span class="tag ok">✓ 都確認了</span>'}</summary>
+    `<span class="sum-amt">${M.tot!=null?`給的 ${fmt(M.tot)}`:'這個月還沒記給的點數'}</span>${M.left?`<span class="tag no">還沒確認 ${fmt(M.left)}</span>`:'<span class="tag ok">✓ 都確認了</span>'}</summary>
     ${tiles}
     <h3>${eb}給的點數</h3>${recs}${addRow}
     <h3 id="mg-ppl-${i}">每個人</h3>${pTable}
@@ -3080,7 +3105,9 @@ function act(a,t,ev){
   else if(a==='led') showLed(k,t.dataset.b,t.dataset.to);
   else if(a==='led-all') showLedAll(t.dataset.role,t.dataset.b,t.dataset.to);
   else if(a==='led-to') ledRow(t.dataset.b,true);
+  else if(a==='led-ck') ledCk(t.dataset.b,t.checked);
   else if(a==='la-to') ledAllRow(t.dataset.b);
+  else if(a==='la-ck'){ const r=t.closest('[data-lab]'); if(r) r.classList.toggle('off',!t.checked); }
   else if(a==='mg-to'){ if(cutOfIso(t.value)) mgTo[t.dataset.b]=t.value; else delete mgTo[t.dataset.b]; renderMonth(); }
   else if(a==='led-all-save') ledAllSave(t.dataset.role);
   else if(a==='led-cards'){ mgrBrands().forEach(b=>{ ui['mg:'+b]=true; }); renderMonth(); const d=document.querySelector('details[data-sec^="mg:"]'); if(d) d.scrollIntoView({behavior:'smooth'}); }   // 還沒確認磚：打開各廠牌管理卡
