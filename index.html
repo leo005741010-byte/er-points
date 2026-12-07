@@ -2,6 +2,10 @@
 <html lang="zh-Hant">
 <head>
 <meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<script>/* 網站版（http／https）加內容安全政策：程式只准從本站、試算表與雲端資料庫載入或連線，萬一畫面被塞進奇怪的內容也送不出去。
+   本機檔（file://）不加，免得擋到本機設定檔 */
+if(location.protocol!=='file:') document.write('<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\' \'unsafe-inline\' https://docs.google.com https://script.google.com https://script.googleusercontent.com; connect-src \'self\' https://tenchener-488d2-default-rtdb.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; img-src \'self\' data: blob:; style-src \'self\' \'unsafe-inline\'; object-src \'none\'; base-uri \'none\'; form-action \'none\'; frame-src \'none\'">');</script>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <script>/* iPhone 防放大（全 App 統一，主任 2026-10-17）：iPhone／iPad 點輸入框不自動放大，兩指放大照常；Android 不加 maximum-scale（會連兩指放大都鎖掉） */
 (function(){var m=document.querySelector('meta[name=viewport]');if(m&&(/iP(hone|ad|od)/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1))&&m.content.indexOf('maximum-scale')<0)m.content+=',maximum-scale=1';})();</script>
@@ -230,6 +234,22 @@ details.sub[open]>summary{margin-bottom:8px}
 .setup{max-width:560px;margin:0 auto}
 .setup h2{font-size:18px;color:var(--navy-dark);margin:0 0 6px}
 input[type=password]{font:inherit;font-size:15px;border:1px solid #c7d2df;border-radius:6px;padding:6px 10px}
+/* 鎖住畫面（打開 App 要輸入密碼；切到背景時先蓋起來） */
+.lock{position:fixed;inset:0;z-index:100;background:var(--navy-dark);display:none;align-items:center;justify-content:center;padding:20px}
+.lock.on{display:flex}
+html.locked{overflow:hidden}
+html.locked body>*:not(#lockscr){visibility:hidden}
+.lockbox{background:#fff;border-radius:16px;padding:26px 22px 18px;width:100%;max-width:330px;text-align:center;box-shadow:0 10px 40px rgba(0,0,0,.35)}
+.lock.cv .lockbox{background:transparent;box-shadow:none;color:#fff}
+.lock.cv .lockbox h2{color:#fff}
+.lk-ic{font-size:34px;line-height:1}
+.lockbox h2{margin:8px 0 4px;font-size:19px;color:var(--navy-dark)}
+.lk-sub{font-size:14px;color:var(--mut);margin:2px 0 12px;line-height:1.6}
+.lk-in{display:block;width:100%;box-sizing:border-box;margin:0 0 10px;font-size:22px!important;letter-spacing:6px;text-align:center;padding:9px 10px!important}
+.lk-in.txt{font-size:16px!important;letter-spacing:0}
+.lockbox .btn{width:100%;font-size:16px;padding:9px 14px}
+.lk-err{min-height:20px;font-size:13.5px;color:var(--bad);margin:8px 0 0}
+.lk-link{background:none;border:none;color:var(--mut);font:inherit;font-size:13.5px;text-decoration:underline;cursor:pointer;margin-top:6px;padding:6px}
 pre.rule{background:#0f2238;color:#e8f0fa;border-radius:8px;padding:10px 12px;font-size:12.5px;overflow:auto;white-space:pre;user-select:all;margin:8px 0 0}
 @media (max-width:640px){
   .card{padding:12px}.tile .v{font-size:21px}th,td{padding:6px 7px}
@@ -283,9 +303,9 @@ pre.rule{background:#0f2238;color:#e8f0fa;border-radius:8px;padding:10px 12px;fo
   <div id="month-view"></div>
   <div id="inv-view"></div>
   <details class="card" id="card-year"><summary>年度總覽：每個人每個月的點數與確認狀況</summary><div id="year-view"></div></details>
-  <details class="card" id="card-cfg"><summary>⚙ 其他設定：雲端同步／試算表網址／備份</summary><div id="cfg-view"></div></details>
+  <details class="card" id="card-cfg"><summary>⚙ 其他設定：密碼／雲端同步／試算表網址／備份</summary><div id="cfg-view"></div></details>
   <div class="foot"><span class="status" id="status"></span><span class="status" id="sync-st" data-act="goto-sync"></span>
-    <button class="btn mini ghost" id="btn-refresh" data-act="refresh">🔄 更新</button></div>
+    <button class="btn mini ghost" id="btn-refresh" data-act="refresh">🔄 更新</button><button class="btn mini ghost" id="btn-lock" data-act="lock-now" style="display:none">🔒 鎖住</button></div>
 </main>
 <div class="mask" id="mask"><div class="dlg" id="dlg"></div></div>
 <nav id="monthbar"></nav>
@@ -306,7 +326,7 @@ if(location.protocol==='file:'||/^(localhost|127\.0\.0\.1)$/.test(location.hostn
 // 只下載 序／日期／品項數量／專師／醫師 欄，其他欄位不下載、不儲存。
 // ============================================================
 const LS='erCommission_v1';
-const APP_VER='2026.12.04f';
+const APP_VER='2026.12.07a';
 const PUBLIC_URL='https://leo005741010-byte.github.io/er-points/';   // 本機檔（file://）產生連結時用
 // ---- 個人查看模式 ----
 // 專師用的入口是 me.html（它載入這同一份程式、但先設 window.VIEW_ONLY）：只顯示本人的點數，
@@ -1207,7 +1227,7 @@ function renderStatus(){
 function renderAll(){
   const ks=allKeys();
   // 個人查看：沒自己點過月份就一直跟著最新的月份（要看的是這個月正在累積的點數）
-  bigCheck(); _cutMemo={};
+  bigCheck(); _cutMemo={}; lockBtn();
   if(VIEW){ if(!_mePicked||!cur||!ks.includes(cur)) cur=ks.length?ks[ks.length-1]:null; renderAlerts(); renderStatus(); renderMe(ks); return; }
   if(!cur||!ks.includes(cur)) cur=defaultKey();
   // 還沒有任何月份資料（新裝置）時先不顯示點數表與年度總覽，免得一堆 0 讓人誤會
@@ -1488,7 +1508,8 @@ function renderRatesNote(){
 function renderCfg(){
   const el=$('cfg-view');
   if(el.contains(document.activeElement)&&document.activeElement.tagName==='INPUT') return;   // 正在打字就不重畫
-  el.innerHTML=`<h3 id="sync-h">雲端同步（手機、電腦共用同一份設定與確認註記）</h3>${syncHtml()}
+  el.innerHTML=`<h3 id="sec-h">🔒 密碼與隱私</h3>${secHtml()}
+    <h3 id="sync-h">雲端同步（手機、電腦共用同一份設定與確認註記）</h3>${syncHtml()}
     <h3>個人查看連結（專師只看得到自己的點數）</h3>${viewsHtml()}
     <h3>單筆通知</h3>${bigCfgHtml()}
     <h3>試算表</h3>
@@ -1506,8 +1527,7 @@ function syncHtml(){
   const k=syncSt.k, tag=k==='ok'?`<span class="tag ok">✓ 已同步 ${hm(new Date(syncSt.at).toISOString())}</span>`
     :k==='denied'?'<span class="tag no">雲端尚未開通</span>':k==='offline'?'<span class="tag no">離線中，連上網路後自動同步</span>'
     :k==='error'?`<span class="tag no">同步失敗：${esc(syncSt.msg)}</span>`:'<span class="mut">同步中…</span>';
-  let h=`<div class="row">${tag}<button class="btn mini outline" data-act="sync-now">立即同步</button><button class="btn mini ghost" data-act="sync-off">在這台裝置關閉同步</button></div>
-    <div class="row"><input type="password" id="sync-newpw" placeholder="新的同步密碼（至少 10 個字，英文＋數字）" autocomplete="new-password" style="width:300px"><button class="btn mini outline" data-act="sync-chpw" data-src="sync-newpw">更換同步密碼</button></div>`;
+  let h=`<div class="row">${tag}<button class="btn mini outline" data-act="sync-now">立即同步</button><button class="btn mini ghost" data-act="sync-off">在這台裝置關閉同步</button></div>`;   // 更換同步密碼搬到上面「密碼與隱私」（要先輸入主任密碼）
   if(k==='denied') h+=`<div class="note warn" style="margin-top:10px">雲端資料庫還沒允許這個 App 存取（只需要做一次）。請到
       <a href="https://console.firebase.google.com/project/tenchener-488d2/database/tenchener-488d2-default-rtdb/rules" target="_blank" rel="noopener">Firebase 主控台 → Realtime Database →「規則」</a>，
       在 <code>"rules": {</code> 這一行的<b>正下方</b>貼上這一段（放最前面，結尾的逗號才會對），然後按「發布」。開通後這裡會自動開始同步。<pre class="rule">"erCommissionData": {
@@ -1974,27 +1994,14 @@ async function doPay(pk){
   ensureMonth(cur).paid[pk]={amt:p.amt,at:(p.rec&&p.rec.at)||today(),t:Date.now()};
   saveState(); renderAll();
 }
-// ---------- 取消確認要輸入密碼（2026-12-03 主任指定的 4 位數；公開檔裡只放雜湊）----------
-// 用在：專師整個月取消、專師單一廠牌取消、把已確認改少（改成 N 點）、刪除醫師的確認紀錄
+// ---------- 取消確認要輸入主任密碼 ----------
+// 用在：專師整個月取消、專師單一廠牌取消、把已確認改少（改成 N 點）、刪除確認紀錄；另外匯出／匯入備份、更換同步密碼、關掉開啟密碼也要
+// 密碼怎麼存、怎麼比對見下方「密碼與隱私」（pinOk／checkPin）。
+// CANCEL_PIN_H＝2026-12-03 主任設的 4 位數的雜湊：只在還沒換過主任密碼（cfg.sec 沒有 h）時拿來比對
 const CANCEL_PIN_H='b340fdac15cb656e5eb477116210b82d3b92f4f9650e3a55b897c4ed5c25ed3e';
-async function pinOk(v){
-  try{ const h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('er-points-cancel|'+String(v||'').trim()));
-    return [...new Uint8Array(h)].map(x=>x.toString(16).padStart(2,'0')).join('')===CANCEL_PIN_H; }catch(e){ return false; }
-}
 function askPin(what){
-  return new Promise(res=>{
-    const m=document.createElement('div'); m.className='mask on'; m.style.zIndex=60;
-    m.innerHTML=`<div class="dlg" style="max-width:360px"><h2>輸入密碼</h2><div class="sub2" style="margin:0 0 6px">${esc(what)}</div>
-      <div class="row"><input type="password" id="pin-in" inputmode="numeric" autocomplete="off" style="width:150px;font-size:20px;letter-spacing:6px;text-align:center">
-      <button class="btn" id="pin-ok">確定</button><button class="btn ghost" id="pin-no">取消</button></div><div class="diff" id="pin-err"></div></div>`;
-    document.body.appendChild(m);
-    const inp=m.querySelector('#pin-in'), done=v=>{ m.remove(); res(v); };
-    const go=async()=>{ if(await pinOk(inp.value)) return done(true); m.querySelector('#pin-err').textContent='密碼不對'; inp.value=''; inp.focus(); };
-    m.querySelector('#pin-ok').onclick=go; m.querySelector('#pin-no').onclick=()=>done(false);
-    m.onclick=e=>{ if(e.target===m) done(false); e.stopPropagation(); };
-    inp.onkeydown=e=>{ e.stopPropagation(); if(e.key==='Enter'){ e.preventDefault(); go(); } if(e.key==='Escape') done(false); };
-    setTimeout(()=>inp.focus(),30);
-  });
+  return formDlg({title:VIEW?'輸入密碼':'輸入主任密碼',sub:what,clear:true,fields:[{num:1}],
+    check:async v=>{ const r=await checkPin(v[0]); return r==='ok'?null:r==='wait'?waitTxt(pinWait()):'密碼不對'; }}).then(v=>!!v);
 }
 async function doUnpay(pk){
   const p=findPerson(pk); if(!p||!p.rec) return;
@@ -2596,7 +2603,7 @@ function buildPayload(){
   Object.assign(rates,liveRates());
   Object.keys(state.pay).forEach(k=>{ const pm=state.pay[k]; if(!pm||(!Object.keys(pm.paid||{}).length&&!pm.cfgT)) return;
     pay[k]={paid:pm.paid||{},cfg:pm.cfg||null,cfgT:pm.cfgT||0}; });
-  return {v:1,cfg:{rates,tR:c.tR||0,sharers:c.sharers,tS:c.tS||0,url:sheetUrl(),tU:c.tU||0,views:c.views||{},rateSets:c.rateSets||{},hist:c.hist||{},big:c.big||{on:true,min:5000,t:0},brand:c.brand||null,lock:c.lock||null,bShare:c.bShare||null,cap:c.cap||null,mgr:c.mgr||null},pay,led:state.led||{},rv:state.rv||{}};
+  return {v:1,cfg:{rates,tR:c.tR||0,sharers:c.sharers,tS:c.tS||0,url:sheetUrl(),tU:c.tU||0,views:c.views||{},rateSets:c.rateSets||{},hist:c.hist||{},big:c.big||{on:true,min:5000,t:0},brand:c.brand||null,lock:c.lock||null,bShare:c.bShare||null,cap:c.cap||null,mgr:c.mgr||null,sec:c.sec||null},pay,led:state.led||{},rv:state.rv||{}};
 }
 const rateSum=r=>r?FIELDS.reduce((t,f)=>t+(Number(r[f])||0),0):0;
 // 本機設定檔（sheet-config.js）的預設值新增了欄位（例如後來才加的科部）時，把還沒填過的欄位補成明確數字、
@@ -2655,6 +2662,7 @@ function mergeRemote(rm){
   Object.keys(rm.rv||{}).forEach(id=>{ const a=rm.rv[id], b=state.rv[id]; if(a&&(!b||(a.t||0)>(b.t||0))){ state.rv[id]=a; ch=true; } });   // 廠牌給的點數：逐筆看修改時間
   if(rc.bShare&&rc.bShare.m&&(rc.bShare.t||0)>((c.bShare&&c.bShare.t)||0)){ c.bShare={m:clone(rc.bShare.m),t:rc.bShare.t}; ch=true; }   // 各廠牌自己的平分名單
   if(rc.cap&&(rc.cap.t||0)>((c.cap&&c.cap.t)||0)){ c.cap=clone(rc.cap); ch=true; }   // 每一筆主要上限
+  if(rc.sec&&(rc.sec.t||0)>((c.sec&&c.sec.t)||0)){ c.sec=clone(rc.sec); ch=true; }   // 主任密碼（雜湊）與開啟密碼的設定
   if(rc.lock&&rc.lock.url&&rc.lock.key&&(rc.lock.t||0)>((c.lock&&c.lock.t)||0)){ c.lock={url:rc.lock.url,key:rc.lock.key,t:rc.lock.t}; ch=true; }   // 月份鎖住的網址與金鑰
   state.led=state.led||{};
   Object.keys(rm.led||{}).forEach(id=>{ const a=rm.led[id], b=state.led[id]; if(a&&(!b||(a.t||0)>(b.t||0))){ state.led[id]=a; ch=true; } });   // 醫師累積點數的紀錄：逐筆看修改時間
@@ -2689,6 +2697,8 @@ function renderAlerts(){
     // 舊規則（8 個字、可純數字）時期設的密碼沒有 strong 標記：一律要求更換
     if(sync&&!sync.strong) h+=`<div class="note bad"><b>⚠ 請立刻更換同步密碼。</b>現在這組密碼太容易被猜到——知道它的人只要在這個網站輸入，就能看到、也能修改全部人的點數。更換後舊密碼馬上作廢，已經用舊密碼登入的裝置也會被清掉資料。
       <div class="row"><input type="password" id="top-newpw" placeholder="新密碼（至少 10 個字，英文＋數字）" autocomplete="new-password" style="flex:1;min-width:220px"><button class="btn" data-act="sync-chpw" data-src="top-newpw">更換密碼</button></div></div>`;
+    // 主任密碼還是 12/03 那組 4 位數（網頁檔裡有它的雜湊）：請他換一組
+    if(!pinIsNew()&&(sync||sheetUrl())&&window.crypto&&crypto.subtle) h+=`<div class="note bad"><b>⚠ 請更換主任密碼。</b>現在用的還是 12/3 設的 4 位數，網頁檔裡看得到它的雜湊，很快就試得出來。　<button class="btn mini" data-act="sec-pin">更換主任密碼</button></div>`;
   }
   if(h===_alertsSig||(el.contains(document.activeElement)&&document.activeElement.tagName==='INPUT')) return;
   _alertsSig=h; el.innerHTML=h;
@@ -2796,6 +2806,227 @@ async function forceUpdate(){
     if(window.caches){ const ks=await caches.keys(); await Promise.all(ks.map(k=>caches.delete(k))); }
   }catch(e){}
   location.reload();
+}
+
+// ---------- 密碼與隱私（2026-12-07）----------
+// 主任：打開 App 要輸入「主任密碼」（離開或沒操作超過 N 分鐘後再問一次）；取消確認、匯出／匯入備份、更換同步密碼、關掉開啟密碼也要輸入。
+//   cfg.sec={s:鹽,h:雜湊,it:次數,lock:要不要問,min:幾分鐘,t}，跟著加密同步（每台裝置同一組）。雜湊＝PBKDF2-SHA256＋隨機鹽，網頁檔裡沒有。
+//   還沒換過（cfg.sec 沒有 h）時沿用 12/03 設的 4 位數（CANCEL_PIN_H），畫面最上面請他更換：網頁檔看得到那個雜湊，4 位數很快就試得出來。
+//   忘記主任密碼：在鎖住畫面輸入雲端同步密碼就能重設（同步密碼才是整份資料的鑰匙）。
+// 個人頁：本人可以替這台裝置設密碼（LS_MELOCK，只存在這台、不上雲端）；忘記了＝清掉這台記住的連結，再重新點主任給的連結。
+// 連錯 5 次要等 30 秒，之後每錯一次加倍（最多 15 分鐘）。切到背景時畫面先蓋起來（多工切換的縮圖看不到點數）。
+// 這是畫面上的鎖：手機或電腦本身被人拿去、用開發者工具還是讀得到這台存的資料，所以裝置本身也要上鎖。
+const LS_MELOCK='erCommission_meLock';
+const LS_PINFAIL=VIEW?'erCommission_meFail':'erCommission_pinFail', LS_ACT=VIEW?'erCommission_meAct':'erCommission_act';
+const PIN_IT=150000, LOCK_MINS=[1,5,15,30,60];
+const lsGet=k=>{ try{ return JSON.parse(localStorage.getItem(k)||'null'); }catch(e){ return null; } };
+const lsSet=(k,v)=>{ try{ if(v==null) localStorage.removeItem(k); else localStorage.setItem(k,JSON.stringify(v)); }catch(e){} };
+async function pinHash(pin,salt,it){
+  const base=await crypto.subtle.importKey('raw',te.encode('er-points-pin|'+pin),'PBKDF2',false,['deriveBits']);
+  return b64(new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:unb64(salt),iterations:it||PIN_IT},base,256)));
+}
+async function makePin(pin){ const s=b64(crypto.getRandomValues(new Uint8Array(16))); return {s,h:await pinHash(pin,s,PIN_IT),it:PIN_IT}; }
+const secOpt=()=>{ const s=state.cfg.sec||{}; return {lock:s.lock!==false,min:LOCK_MINS.includes(Number(s.min))?Number(s.min):5}; };
+const pinIsNew=()=>!!(state.cfg.sec&&state.cfg.sec.h);   // 主任已經換過密碼（不是沿用 12/03 那組）
+const meLock=()=>{ const L=lsGet(LS_MELOCK); return L&&L.h&&L.s?L:null; };
+// 這一頁要不要上鎖：主任＝這台裝置有資料、而且開著「打開要輸入密碼」；個人頁＝本人在這台設過密碼
+function lockWanted(){
+  if(VIEW) return !VIEW.none&&!!meLock();
+  return secOpt().lock&&!!(sync||sheetUrl()||Object.keys(state.data.months).length);
+}
+const lockMin=()=>{ if(!VIEW) return secOpt().min; const m=Number((meLock()||{}).min); return LOCK_MINS.includes(m)?m:5; };
+async function pinOk(v){
+  v=String(v==null?'':v).trim(); if(!v||!window.crypto||!crypto.subtle) return false;
+  try{
+    if(VIEW){ const L=meLock(); return !!L&&await pinHash(v,L.s,L.it)===L.h; }
+    const s=state.cfg.sec;
+    if(s&&s.h) return await pinHash(v,s.s,s.it)===s.h;
+    const h=await crypto.subtle.digest('SHA-256',te.encode('er-points-cancel|'+v));   // 還沒換過：12/03 的 4 位數
+    return [...new Uint8Array(h)].map(x=>x.toString(16).padStart(2,'0')).join('')===CANCEL_PIN_H;
+  }catch(e){ return false; }
+}
+// 連錯的次數與要等到幾點（存在這台裝置，重新整理也不會歸零）
+const pinWait=()=>{ const f=lsGet(LS_PINFAIL); return f&&f.until>Date.now()?Math.ceil((f.until-Date.now())/1000):0; };
+function pinFailed(){ const f=lsGet(LS_PINFAIL)||{n:0}; f.n=(f.n||0)+1; f.until=f.n>=5?Date.now()+Math.min(900,30*Math.pow(2,f.n-5))*1000:0; lsSet(LS_PINFAIL,f); }
+const waitTxt=s=>`錯太多次，請等 ${s>=60?Math.ceil(s/60)+' 分鐘':s+' 秒'}再試`;
+// 回傳 'ok'｜'bad'｜'wait'。主任端剛打開、還沒和雲端同步完時，別台剛換的密碼可能還沒到：先等同步完再比一次
+async function checkPin(v){
+  if(pinWait()) return 'wait';
+  let ok=await pinOk(v);
+  if(!ok&&!VIEW&&sync&&!_syncOk){
+    for(let i=0;i<40&&_syncBusy;i++) await new Promise(r=>setTimeout(r,250));
+    if(!_syncOk) await syncNow();
+    ok=await pinOk(v);
+  }
+  if(ok){ lsSet(LS_PINFAIL,null); return 'ok'; }
+  pinFailed(); return pinWait()?'wait':'bad';
+}
+const PIN_RULE='密碼要 4～12 位數字，不要用 1234、0000 這種一下就猜到的。';
+function newPinErr(a,b){
+  a=String(a||'').trim(); b=String(b||'').trim();
+  if(!/^\d{4,12}$/.test(a)||/^(\d)\1+$/.test(a)||'01234567890123'.includes(a)||'98765432109876'.includes(a)) return PIN_RULE;
+  if(a!==b) return '兩次輸入的新密碼不一樣';
+  return null;
+}
+async function savePin(p){
+  const k=await makePin(String(p).trim());
+  if(VIEW) lsSet(LS_MELOCK,Object.assign(k,{min:lockMin()}));
+  else{ const o=secOpt(); state.cfg.sec=Object.assign({},state.cfg.sec||{},k,{lock:o.lock,min:o.min,t:Date.now()}); saveState(); }
+  lsSet(LS_PINFAIL,null); touchAct();
+}
+// 小視窗：一到三個密碼格＋確定／取消。check(各格的值) 回傳文字＝錯誤訊息（留在視窗裡），回傳 null 才關掉並把值交出去
+function formDlg(o){
+  return new Promise(res=>{
+    const m=document.createElement('div'); m.className='mask on'; m.style.zIndex=60;
+    m.innerHTML=`<div class="dlg" style="max-width:380px"><h2>${esc(o.title)}</h2>${o.sub?`<div class="sub2" style="margin:0 0 6px">${esc(o.sub)}</div>`:''}`+
+      o.fields.map(f=>`<div class="row"><input type="password" ${f.num?'inputmode="numeric" ':''}autocomplete="${f.ac||'off'}" placeholder="${esc(f.ph||'')}" style="flex:1;min-width:0${f.num?';font-size:20px;letter-spacing:5px;text-align:center':''}"></div>`).join('')+
+      `<div class="row"><button class="btn" data-k="ok">${esc(o.ok||'確定')}</button><button class="btn ghost" data-k="no">取消</button></div><div class="diff" data-k="err"></div></div>`;
+    document.body.appendChild(m);
+    const ins=[...m.querySelectorAll('input')], err=m.querySelector('[data-k=err]'), okb=m.querySelector('[data-k=ok]');
+    const done=v=>{ m.remove(); res(v); };
+    const go=async()=>{ if(okb.disabled) return; okb.disabled=true; err.textContent='';
+      let e=null; try{ e=o.check?await o.check(ins.map(x=>x.value)):null; }catch(x){ e=String((x&&x.message)||x); }
+      okb.disabled=false;
+      if(e){ err.textContent=e; if(o.clear) ins.forEach(x=>{ x.value=''; }); (o.clear?ins[0]:ins[ins.length-1]).focus(); return; }
+      done(ins.map(x=>x.value)); };
+    okb.onclick=go; m.querySelector('[data-k=no]').onclick=()=>done(null);
+    m.onclick=e=>{ if(e.target===m) done(null); e.stopPropagation(); };
+    ins.forEach((x,i)=>{ x.onkeydown=e=>{ e.stopPropagation(); if(e.key==='Escape') done(null);
+      if(e.key==='Enter'){ e.preventDefault(); if(i<ins.length-1) ins[i+1].focus(); else go(); } }; });
+    setTimeout(()=>{ if(ins[0]) ins[0].focus(); },30);
+  });
+}
+// 更換密碼：主任＝主任密碼（要先輸入目前的）；個人頁＝這台裝置的密碼（第一次設不用輸入目前的）
+async function changePin(){
+  const has=VIEW?!!meLock():true;
+  const f=(has?[{ph:VIEW?'目前的密碼':'目前的主任密碼',num:1}]:[]).concat([{ph:'新的密碼（4～12 位數字）',num:1},{ph:'新的密碼再輸入一次',num:1}]);
+  const v=await formDlg({title:VIEW?(has?'更換這台裝置的密碼':'替這台裝置設密碼'):'更換主任密碼',ok:has?'更換':'設定',fields:f,
+    check:async v=>{
+      if(has){ const r=await checkPin(v[0]); if(r==='wait') return waitTxt(pinWait()); if(r!=='ok') return VIEW?'目前的密碼不對':'目前的主任密碼不對'; }
+      return newPinErr(v[f.length-2],v[f.length-1]); }});
+  if(!v) return;
+  await savePin(v[f.length-2]); renderAll();
+  alert(VIEW?(has?'密碼已經更換。':'設定好了。之後在這台打開「我的點數」要先輸入這組密碼。')
+    :'主任密碼已經更換。\n打開 App 和取消確認都改用新密碼；其他裝置同步後也會換成這組。');
+}
+async function changeSyncPwDlg(){
+  if(!sync) return;
+  if(!await askPin('更換雲端同步密碼')) return;
+  const v=await formDlg({title:'更換同步密碼',sub:'至少 10 個字，英文＋數字',ok:'更換',fields:[{ph:'新的同步密碼',ac:'new-password'},{ph:'再輸入一次',ac:'new-password'}],
+    check:async v=>!strongPw(v[0])?PW_RULE.replace('\n',''):v[0]!==v[1]?'兩次輸入的不一樣':null});
+  if(v) await changeSyncPw(v[0]);
+}
+// 在這台裝置登出：清掉這台的資料與同步金鑰（雲端與其他裝置不動），之後輸入同步密碼就能再載回來
+async function logoutDevice(){
+  if(!sync) return;
+  if(draftDirty()){ alert('每件點數還有沒儲存的修改，請先儲存或放棄再登出。'); return; }
+  if(!confirm('在這台裝置登出？\n\n・這台裝置上的資料與同步金鑰都會清掉\n・雲端與其他裝置不受影響，之後在這台輸入同步密碼就能載回來')) return;
+  while(_syncBusy) await new Promise(r=>setTimeout(r,150));
+  await syncNow();   // 先把這台還沒上傳的修改送上雲端
+  if(!sync) return;
+  if(syncSt.k!=='ok'){ alert('目前連不上雲端，這台的修改可能還沒上傳，先不登出。請確認網路後再試一次。'); return; }
+  clearTimeout(_pushTimer);
+  [LS,LS_SYNC,LS_UI,LS_SCHED,LS_RT,LS_INV_OK,LS_BIG,LS_NOTICE,LS_ACT,LS_PINFAIL].forEach(k=>lsSet(k,null));
+  location.reload();
+}
+// 備份檔不放個人查看連結的代碼、月份鎖住的金鑰、主任密碼的雜湊（匯入時這些本來就照目前的）
+function backupOf(){ const s=clone(state); ['views','lock','sec'].forEach(f=>{ delete s.cfg[f]; }); return s; }
+// ---- 鎖住畫面 ----
+let locked=false, covered=false, lockMode='pin', _actAt=0;
+const touchAct=()=>{ _actAt=Date.now(); lsSet(LS_ACT,_actAt); };
+const needLock=()=>lockWanted()&&Date.now()-(Number(lsGet(LS_ACT))||0)>=lockMin()*60000;
+function lockNow(){ if(!lockWanted()) return; locked=true; lockMode='pin'; lsSet(LS_ACT,0); renderLock(); }
+function lockBtn(){ const b=$('btn-lock'); if(b) b.style.display=lockWanted()&&!locked?'':'none'; }   // 頁尾的「🔒 鎖住」
+function renderLock(){
+  lockBtn();
+  let el=$('lockscr'); if(!el){ el=document.createElement('div'); el.id='lockscr'; el.className='lock'; document.body.appendChild(el); }
+  const on=locked||covered;
+  document.documentElement.classList.toggle('locked',on);
+  el.classList.toggle('on',on); el.classList.toggle('cv',on&&!locked);
+  if(!on){ el.innerHTML=''; el.dataset.m=''; return; }
+  const title=VIEW?'我的點數':'急診點數', mode=locked?lockMode:'cover';
+  if(el.dataset.m===mode) return;   // 同一個畫面不重畫（正在輸入的不會被清掉）
+  el.dataset.m=mode;
+  if(document.activeElement&&document.activeElement!==document.body&&!el.contains(document.activeElement)&&document.activeElement.blur) document.activeElement.blur();   // 底下的輸入框不能再收到打字
+  const box=h=>`<div class="lockbox"><div class="lk-ic">🔒</div><h2>${title}</h2>${h}</div>`;
+  const pinIn=(id,ph)=>`<input type="password" class="lk-in" id="${id}" inputmode="numeric" autocomplete="off" placeholder="${ph||''}">`;
+  const w=pinWait();
+  if(mode==='cover') el.innerHTML=box('');
+  else if(mode==='pin') el.innerHTML=box(`<div class="lk-sub">${VIEW?'請輸入這台裝置的密碼':'請輸入主任密碼'}</div>${pinIn('lk-pin')}
+    <button class="btn" id="lk-ok">解鎖</button><div class="lk-err" id="lk-err">${w?waitTxt(w):''}</div><button class="lk-link" id="lk-forgot">忘記密碼</button>`);
+  else if(mode==='forgot'&&VIEW) el.innerHTML=box(`<div class="lk-sub">清掉這台裝置記住的連結和密碼，再重新打開主任給你的連結，就可以再看到你的點數。</div>
+    <button class="btn" id="lk-clear">清掉，重新打開連結</button><div class="lk-err" id="lk-err"></div><button class="lk-link" id="lk-back">返回</button>`);
+  else if(mode==='forgot') el.innerHTML=box(sync?`<div class="lk-sub">輸入雲端同步密碼，就能重設主任密碼</div>
+    <input type="password" class="lk-in txt" id="lk-sync" autocomplete="off" placeholder="同步密碼"><button class="btn" id="lk-sok">下一步</button>
+    <div class="lk-err" id="lk-err">${w?waitTxt(w):''}</div><button class="lk-link" id="lk-back">返回</button>`
+    :`<div class="lk-sub">這台裝置沒有開雲端同步，沒辦法用同步密碼重設。請在有開同步的裝置重設主任密碼。</div><button class="lk-link" id="lk-back">返回</button>`);
+  else if(mode==='newpin') el.innerHTML=box(`<div class="lk-sub">設定新的主任密碼（4～12 位數字）</div>${pinIn('lk-n1','新的密碼')}${pinIn('lk-n2','再輸入一次')}
+    <button class="btn" id="lk-nok">儲存並解鎖</button><div class="lk-err" id="lk-err"></div>`);
+  const q=id=>el.querySelector('#'+id), err=t=>{ const e=q('lk-err'); if(e) e.textContent=t; };
+  const enter=(id,fn)=>{ const i=q(id); if(i) i.onkeydown=e=>{ e.stopPropagation(); if(e.key==='Enter'){ e.preventDefault(); fn(); } }; };
+  const busy=async(id,fn)=>{ const b=q(id); if(!b||b.disabled) return; b.disabled=true; try{ await fn(); }finally{ if(b.isConnected) b.disabled=false; } };
+  const go=mode=>{ lockMode=mode; renderLock(); };
+  if(mode==='pin'){
+    const tryPin=()=>busy('lk-ok',async()=>{ const i=q('lk-pin'); err('');
+      const r=await checkPin(i.value);
+      if(r==='ok'){ locked=false; covered=false; lockMode='pin'; touchAct(); renderLock(); return; }
+      i.value=''; err(r==='wait'?waitTxt(pinWait()):'密碼不對'); i.focus(); });
+    q('lk-ok').onclick=tryPin; enter('lk-pin',tryPin); q('lk-forgot').onclick=()=>go('forgot');
+  }
+  if(q('lk-back')) q('lk-back').onclick=()=>go('pin');
+  if(q('lk-clear')) q('lk-clear').onclick=()=>{
+    if(!confirm('清掉這台裝置記住的連結和密碼？\n之後要看，請重新打開主任給你的連結。')) return;
+    [LS_ME,LS_MELOCK,LS_PINFAIL,LS_ACT].forEach(k=>lsSet(k,null)); location.href=location.pathname; };
+  if(q('lk-sok')){
+    const trySync=()=>busy('lk-sok',async()=>{ const i=q('lk-sync'); err('');
+      if(pinWait()){ err(waitTxt(pinWait())); return; }
+      let d=null; try{ d=await deriveSync(i.value); }catch(e){}
+      if(d&&sync&&d.id===sync.id&&d.key===sync.key){ lsSet(LS_PINFAIL,null); go('newpin'); return; }
+      pinFailed(); i.value=''; err(pinWait()?waitTxt(pinWait()):'同步密碼不對'); i.focus(); });
+    q('lk-sok').onclick=trySync; enter('lk-sync',trySync);
+  }
+  if(q('lk-nok')){
+    const save=()=>busy('lk-nok',async()=>{ const e=newPinErr(q('lk-n1').value,q('lk-n2').value); if(e){ err(e); return; }
+      await savePin(q('lk-n1').value); locked=false; covered=false; lockMode='pin'; renderLock(); renderAll();
+      alert('主任密碼已經重設。其他裝置同步後也會換成這組。'); });
+    q('lk-nok').onclick=save; enter('lk-n1',()=>q('lk-n2').focus()); enter('lk-n2',save);
+  }
+  const f=el.querySelector('input'); if(f&&!('ontouchstart' in window)) setTimeout(()=>{ if(f.isConnected) f.focus(); },30);   // 電腦直接可以打字（手機不自動跳鍵盤）
+}
+function lockInit(){
+  if(needLock()) locked=true; else{ _actAt=Date.now(); if(lockWanted()) lsSet(LS_ACT,_actAt); }   // 打開沒被鎖＝從現在開始算
+  renderLock();
+  // 有在操作就記一下時間（10 秒記一次就夠）
+  ['pointerdown','keydown','touchstart','wheel'].forEach(ev=>document.addEventListener(ev,()=>{ if(!locked&&!covered&&Date.now()-_actAt>10000) touchAct(); },{capture:true,passive:true}));
+  // 開著沒操作超過設定的分鐘數也鎖起來
+  setInterval(()=>{ if(!locked&&document.visibilityState==='visible'&&lockWanted()&&Date.now()-_actAt>=lockMin()*60000){ locked=true; lockMode='pin'; renderLock(); } },15000);
+  // 切到背景：先蓋起來（多工切換的縮圖看不到點數）；回來時離開超過設定的分鐘數就要輸入密碼
+  document.addEventListener('visibilitychange',()=>{
+    if(document.visibilityState==='hidden'){ if(!locked&&lockWanted()) touchAct(); covered=true; renderLock(); return; }
+    covered=false; if(!locked&&needLock()){ locked=true; lockMode='pin'; } renderLock();
+  });
+  window.addEventListener('pageshow',e=>{ if(!e.persisted) return; covered=false; if(!locked&&needLock()){ locked=true; lockMode='pin'; } renderLock(); });
+}
+// 其他設定裡的「密碼與隱私」（主任）
+function secHtml(){
+  if(!window.crypto||!crypto.subtle) return '<div class="hint">這個瀏覽器不支援加密功能，無法設定密碼。</div>';
+  const o=secOpt();
+  return `<div class="row"><b>主任密碼</b><span class="mut">（打開 App、取消確認時輸入）</span>${pinIsNew()?'':'<span class="tag no">還是 12/3 那組</span>'}
+      <button class="btn mini outline" data-act="sec-pin">更換主任密碼</button></div>
+    <div class="row"><label style="cursor:pointer"><input type="checkbox" data-act="sec-lock"${o.lock?' checked':''}> 打開 App 要輸入主任密碼</label>
+      ${o.lock?`<span>離開或沒操作超過 <select data-act="sec-min">${LOCK_MINS.map(m=>`<option value="${m}"${m===o.min?' selected':''}>${m}</option>`).join('')}</select> 分鐘就鎖住</span>
+      <button class="btn mini ghost" data-act="lock-now">現在鎖住</button>`:''}</div>
+    ${sync?`<div class="row"><b>同步密碼</b><span class="mut">（新裝置載入全部資料用）</span><button class="btn mini outline" data-act="sync-chpw2">更換同步密碼</button>
+      ${window.COMMISSION_SHEET_URL?'':'<button class="btn mini ghost" data-act="sec-logout">在這台裝置登出</button>'}</div>`:''}`;   // 有本機設定檔的電腦登出也會馬上讀回試算表，不放登出
+}
+// 個人頁最下面：這台裝置的密碼
+function meLockHtml(){
+  if(!window.crypto||!crypto.subtle) return '';
+  const L=meLock(), m=lockMin();
+  return `<div class="card"><h2>🔒 這台裝置的密碼</h2>`+(L
+    ?`<div class="row" style="margin-top:6px"><span class="tag ok">✓ 已設定</span><span>離開或沒操作超過 <select data-act="me-lock-min">${LOCK_MINS.map(x=>`<option value="${x}"${x===m?' selected':''}>${x}</option>`).join('')}</select> 分鐘要重新輸入</span></div>
+      <div class="row"><button class="btn mini outline" data-act="me-lock-set">更換密碼</button><button class="btn mini ghost" data-act="me-lock-off">取消密碼</button><button class="btn mini ghost" data-act="lock-now">現在鎖住</button></div>`
+    :`<div class="row" style="margin-top:6px"><span>打開「我的點數」要先輸入密碼（只在這台裝置）</span><button class="btn mini outline" data-act="me-lock-set">設定密碼</button></div>`)+`</div>`;
 }
 
 // ---------- 個人查看連結 ----------
@@ -3062,6 +3293,7 @@ function renderMe(ks){
       (cum.recs.slice().reverse().map(r=>`<tr><td class="l">${esc(r.at)}</td>${brandList().length?`<td class="l" style="white-space:normal">${r.b?bbText(r.b):'<span class="mut">—</span>'}</td>`:''}<td class="n">${fmt(r.amt)}</td><td class="l" style="white-space:normal">${esc(r.note)}</td></tr>`).join('')||
        `<tr><td class="l mut" colspan="${brandList().length?4:3}">還沒有確認紀錄</td></tr>`)+`</tbody></table></div></div>
     ${bigMeHtml()}
+    ${meLockHtml()}
     ${installHtml()}
     <div style="text-align:center;margin-top:8px"><button class="btn mini ghost" data-act="me-forget">在這台裝置移除這個連結</button></div>`;
 }
@@ -3069,8 +3301,25 @@ function renderMe(ks){
 // ---------- 事件 ----------
 function act(a,t,ev){
   const k=t.dataset.k;
-  if(VIEW&&!/^(refresh|month|mstep|mpick|myear|today|trend|close|me-forget|me-install|me-paste|big-ok|big-local|big-perm)$/.test(a)) return;   // 個人查看模式只能看
+  if(VIEW&&!/^(refresh|month|mstep|mpick|myear|today|trend|close|me-forget|me-install|me-paste|big-ok|big-local|big-perm|me-lock-set|me-lock-off|me-lock-min|lock-now)$/.test(a)) return;   // 個人查看模式只能看
   if(a==='refresh'){ if(VIEW) loadView(); refresh(false); }
+  // ---- 密碼與隱私 ----
+  else if(a==='lock-now') lockNow();
+  else if(a==='sec-pin'||a==='me-lock-set') changePin();
+  else if(a==='me-lock-off'){
+    askPin('取消這台裝置的密碼').then(ok=>{ if(!ok) return; lsSet(LS_MELOCK,null); lsSet(LS_PINFAIL,null); renderAll(); renderLock(); });
+  }
+  else if(a==='me-lock-min'){ const L=meLock(); if(L){ L.min=Number(t.value)||5; lsSet(LS_MELOCK,L); } }
+  else if(a==='sec-min'){ const o=secOpt(); state.cfg.sec=Object.assign({},state.cfg.sec||{},{lock:o.lock,min:Number(t.value)||5,t:Date.now()}); saveState(); }
+  else if(a==='sec-lock'){
+    const on=t.checked, setLock=v=>{ const o=secOpt(); state.cfg.sec=Object.assign({},state.cfg.sec||{},{lock:v,min:o.min,t:Date.now()}); saveState(); touchAct(); renderCfg(); renderLock(); };
+    if(on) setLock(true);
+    else{ t.checked=true;   // 關掉要先輸入主任密碼
+      if(!confirm('關掉之後，打開 App 不用再輸入主任密碼（每台裝置都一樣）。\n取消確認時仍然要輸入。確定要關掉？')) return;
+      askPin('關掉「打開 App 要輸入主任密碼」').then(ok=>{ if(ok) setLock(false); }); }
+  }
+  else if(a==='sync-chpw2') changeSyncPwDlg();
+  else if(a==='sec-logout') logoutDevice();
   else if(a==='me-install'){ if(_installEvt){ const e=_installEvt; _installEvt=null; e.prompt(); } }
   else if(a==='me-paste'){
     const m=String(($('me-link')||{}).value||'').match(/me=([A-Za-z0-9_-]{64})/);
@@ -3081,7 +3330,7 @@ function act(a,t,ev){
   else if(a==='me-open') location.href='me.html';
   else if(a==='me-forget'){
     if(!confirm('在這台裝置移除這個連結？\n之後要再看，需要重新打開主任給的連結。')) return;
-    try{ localStorage.removeItem(LS_ME); }catch(e){} location.href=location.pathname;
+    [LS_ME,LS_MELOCK,LS_PINFAIL,LS_ACT].forEach(k=>lsSet(k,null)); location.href=location.pathname;   // 這台的密碼也一起清掉
   }
   else if(a==='big-ok') bigAck();
   else if(a==='inv-ev') showInvEv(k);
@@ -3237,16 +3486,16 @@ function act(a,t,ev){
   }
   else if(a==='goto-sync'){ $('card-cfg').open=true; renderCfg(); const h=$('sync-h'); if(h) h.scrollIntoView({behavior:'smooth',block:'center'}); }
   else if(a==='force-update') forceUpdate();
-  else if(a==='backup-export') download(`急診點數備份_${today().replace(/-/g,'')}.json`,JSON.stringify(state),'application/json');
+  else if(a==='backup-export') askPin('匯出備份檔').then(ok=>{ if(ok) download(`急診點數備份_${today().replace(/-/g,'')}.json`,JSON.stringify(backupOf()),'application/json'); });
   else if(a==='backup-import'){
     const f=t.files&&t.files[0]; t.value=''; if(!f) return;
-    f.text().then(txt=>{
+    askPin('匯入備份檔').then(ok=>ok&&f.text()).then(txt=>{ if(txt===false) return;
       let s; try{ s=JSON.parse(txt); }catch(e){ alert('這不是備份檔（讀不出 JSON）。'); return; }
       if(!s||typeof s!=='object'||!s.pay||!s.cfg){ alert('這不是本系統的備份檔。'); return; }
       const live=k=>Object.values((s.pay[k]&&s.pay[k].paid)||{}).filter(r=>r&&!r.del).length;
       const n=Object.keys(s.pay).reduce((a,k)=>a+live(k),0);
       if(!confirm(`匯入這份備份（${Object.keys(s.pay).filter(live).length} 個月、${n} 筆確認註記）？\n\n目前的設定與確認註記會被它整個取代${sync?'，開著雲端同步的其他裝置也會跟著換成這份':''}。\n匯入前會先下載一份目前的備份。`)) return;
-      download(`急診點數備份_匯入前_${today().replace(/-/g,'')}.json`,JSON.stringify(state),'application/json');
+      download(`急診點數備份_匯入前_${today().replace(/-/g,'')}.json`,JSON.stringify(backupOf()),'application/json');
       const old=state, s2=normState(s), c=s2.cfg, now=Date.now();
       // 備份裡的內容一律當成「現在改的」；目前有、備份裡沒有的逐筆留取消標記。
       // 開著雲端同步時，雲端（別台裝置）上較新的內容才不會又併回來
@@ -3258,6 +3507,8 @@ function act(a,t,ev){
       c.big=Object.assign({on:true,min:5000},c.big,{t:now});
       // 個人查看連結與試算表網址照目前的（換回舊的會讓之後才建立的連結失效、或讀回舊的試算表）
       c.views=old.cfg.views; ['url','tU','urlV'].forEach(f=>{ if(old.cfg[f]!=null) c[f]=old.cfg[f]; else delete c[f]; });
+      // 主任密碼與月份鎖住的網址／金鑰也照目前的（備份檔本來就不放這些，見 backupOf）
+      ['sec','lock','lockV'].forEach(f=>{ if(old.cfg[f]!=null) c[f]=old.cfg[f]; else delete c[f]; });
       [...new Set([...Object.keys(old.pay),...Object.keys(s2.pay)])].forEach(k=>{
         const bm=s2.pay[k]||(s2.pay[k]={paid:{}}), om=old.pay[k]||{paid:{}};
         bm.cfg=bm.cfg||null; bm.cfgT=now;
@@ -3333,6 +3584,7 @@ document.addEventListener('visibilitychange',()=>{
 setInterval(()=>{ if(sync&&document.visibilityState==='visible') syncNow(); },60*1000);
 setInterval(()=>{ if(document.visibilityState==='visible') refresh(true); },5*60*1000);
 
+lockInit();   // 先決定要不要鎖住，再畫內容（畫出來的點數不會先閃一下）
 if(VIEW){
   // 個人查看：先解開自己的資料（裡面有試算表網址），再讀試算表；之後每分鐘更新一次
   renderAll();
