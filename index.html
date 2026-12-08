@@ -248,6 +248,8 @@ html.locked body>*:not(#lockscr){visibility:hidden}
 .lk-in{display:block;width:100%;box-sizing:border-box;margin:0 0 10px;font-size:22px!important;letter-spacing:6px;text-align:center;padding:9px 10px!important}
 .lk-in.txt{font-size:16px!important;letter-spacing:0}
 .lockbox .btn{width:100%;font-size:16px;padding:9px 14px}
+.lk-rem{display:flex;align-items:center;justify-content:center;gap:6px;font-size:14px;color:var(--txt);margin:0 0 12px;cursor:pointer}
+.lk-rem input{width:18px;height:18px;margin:0}
 .lk-err{min-height:20px;font-size:13.5px;color:var(--bad);margin:8px 0 0}
 .lk-link{background:none;border:none;color:var(--mut);font:inherit;font-size:13.5px;text-decoration:underline;cursor:pointer;margin-top:6px;padding:6px}
 pre.rule{background:#0f2238;color:#e8f0fa;border-radius:8px;padding:10px 12px;font-size:12.5px;overflow:auto;white-space:pre;user-select:all;margin:8px 0 0}
@@ -326,7 +328,7 @@ if(location.protocol==='file:'||/^(localhost|127\.0\.0\.1)$/.test(location.hostn
 // 只下載 序／日期／品項數量／專師／醫師 欄，其他欄位不下載、不儲存。
 // ============================================================
 const LS='erCommission_v1';
-const APP_VER='2026.12.07a';
+const APP_VER='2026.12.08a';
 const PUBLIC_URL='https://leo005741010-byte.github.io/er-points/';   // 本機檔（file://）產生連結時用
 // ---- 個人查看模式 ----
 // 專師用的入口是 me.html（它載入這同一份程式、但先設 window.VIEW_ONLY）：只顯示本人的點數，
@@ -2829,10 +2831,17 @@ async function makePin(pin){ const s=b64(crypto.getRandomValues(new Uint8Array(1
 const secOpt=()=>{ const s=state.cfg.sec||{}; return {lock:s.lock!==false,min:LOCK_MINS.includes(Number(s.min))?Number(s.min):5}; };
 const pinIsNew=()=>!!(state.cfg.sec&&state.cfg.sec.h);   // 主任已經換過密碼（不是沿用 12/03 那組）
 const meLock=()=>{ const L=lsGet(LS_MELOCK); return L&&L.h&&L.s?L:null; };
-// 這一頁要不要上鎖：主任＝這台裝置有資料、而且開著「打開要輸入密碼」；個人頁＝本人在這台設過密碼
+// 記住這台裝置（主任 2026-12-08：「登入完後，下次同一支手機就不用再輸入密碼」）：解鎖時勾「記住這台」（預設勾），
+// 之後這台打開、離開再回來都不用輸入。只記在這台（LS_TRUST），記的是當時主任密碼的代號——
+// 主任密碼在別台換掉以後，這台要再輸入一次新的；在這台自己換的照樣記住。取消確認等動作仍然要輸入主任密碼
+const LS_TRUST='erCommission_trust';
+const pinTag=()=>String((state.cfg.sec&&state.cfg.sec.h)||'L').slice(0,16);   // 目前主任密碼的代號（L＝還是 12/03 那組）
+const trusted=()=>{ if(VIEW) return false; const t=lsGet(LS_TRUST); return !!(t&&t.p===pinTag()); };
+const setTrust=on=>lsSet(LS_TRUST,on?{p:pinTag(),at:Date.now()}:null);
+// 這一頁要不要上鎖：主任＝這台裝置有資料、開著「打開要輸入密碼」、而且這台沒有被記住；個人頁＝本人在這台設過密碼
 function lockWanted(){
   if(VIEW) return !VIEW.none&&!!meLock();
-  return secOpt().lock&&!!(sync||sheetUrl()||Object.keys(state.data.months).length);
+  return secOpt().lock&&!trusted()&&!!(sync||sheetUrl()||Object.keys(state.data.months).length);
 }
 const lockMin=()=>{ if(!VIEW) return secOpt().min; const m=Number((meLock()||{}).min); return LOCK_MINS.includes(m)?m:5; };
 async function pinOk(v){
@@ -2871,7 +2880,8 @@ function newPinErr(a,b){
 async function savePin(p){
   const k=await makePin(String(p).trim());
   if(VIEW) lsSet(LS_MELOCK,Object.assign(k,{min:lockMin()}));
-  else{ const o=secOpt(); state.cfg.sec=Object.assign({},state.cfg.sec||{},k,{lock:o.lock,min:o.min,t:Date.now()}); saveState(); }
+  else{ const o=secOpt(), wasT=trusted(); state.cfg.sec=Object.assign({},state.cfg.sec||{},k,{lock:o.lock,min:o.min,t:Date.now()}); saveState();
+    if(wasT) setTrust(true); }   // 在這台換密碼：這台本來記住的照樣記住
   lsSet(LS_PINFAIL,null); touchAct();
 }
 // 小視窗：一到三個密碼格＋確定／取消。check(各格的值) 回傳文字＝錯誤訊息（留在視窗裡），回傳 null 才關掉並把值交出去
@@ -2926,7 +2936,7 @@ async function logoutDevice(){
   if(!sync) return;
   if(syncSt.k!=='ok'){ alert('目前連不上雲端，這台的修改可能還沒上傳，先不登出。請確認網路後再試一次。'); return; }
   clearTimeout(_pushTimer);
-  [LS,LS_SYNC,LS_UI,LS_SCHED,LS_RT,LS_INV_OK,LS_BIG,LS_NOTICE,LS_ACT,LS_PINFAIL].forEach(k=>lsSet(k,null));
+  [LS,LS_SYNC,LS_UI,LS_SCHED,LS_RT,LS_INV_OK,LS_BIG,LS_NOTICE,LS_ACT,LS_PINFAIL,LS_TRUST].forEach(k=>lsSet(k,null));
   location.reload();
 }
 // 備份檔不放個人查看連結的代碼、月份鎖住的金鑰、主任密碼的雜湊（匯入時這些本來就照目前的）
@@ -2950,9 +2960,9 @@ function renderLock(){
   if(document.activeElement&&document.activeElement!==document.body&&!el.contains(document.activeElement)&&document.activeElement.blur) document.activeElement.blur();   // 底下的輸入框不能再收到打字
   const box=h=>`<div class="lockbox"><div class="lk-ic">🔒</div><h2>${title}</h2>${h}</div>`;
   const pinIn=(id,ph)=>`<input type="password" class="lk-in" id="${id}" inputmode="numeric" autocomplete="off" placeholder="${ph||''}">`;
-  const w=pinWait();
+  const w=pinWait(), rem=VIEW?'':'<label class="lk-rem"><input type="checkbox" id="lk-rem" checked> 記住這台，下次打開不用再輸入</label>';
   if(mode==='cover') el.innerHTML=box('');
-  else if(mode==='pin') el.innerHTML=box(`<div class="lk-sub">${VIEW?'請輸入這台裝置的密碼':'請輸入主任密碼'}</div>${pinIn('lk-pin')}
+  else if(mode==='pin') el.innerHTML=box(`<div class="lk-sub">${VIEW?'請輸入這台裝置的密碼':'請輸入主任密碼'}</div>${pinIn('lk-pin')}${rem}
     <button class="btn" id="lk-ok">解鎖</button><div class="lk-err" id="lk-err">${w?waitTxt(w):''}</div><button class="lk-link" id="lk-forgot">忘記密碼</button>`);
   else if(mode==='forgot'&&VIEW) el.innerHTML=box(`<div class="lk-sub">清掉這台裝置記住的連結和密碼，再重新打開主任給你的連結，就可以再看到你的點數。</div>
     <button class="btn" id="lk-clear">清掉，重新打開連結</button><div class="lk-err" id="lk-err"></div><button class="lk-link" id="lk-back">返回</button>`);
@@ -2960,16 +2970,17 @@ function renderLock(){
     <input type="password" class="lk-in txt" id="lk-sync" autocomplete="off" placeholder="同步密碼"><button class="btn" id="lk-sok">下一步</button>
     <div class="lk-err" id="lk-err">${w?waitTxt(w):''}</div><button class="lk-link" id="lk-back">返回</button>`
     :`<div class="lk-sub">這台裝置沒有開雲端同步，沒辦法用同步密碼重設。請在有開同步的裝置重設主任密碼。</div><button class="lk-link" id="lk-back">返回</button>`);
-  else if(mode==='newpin') el.innerHTML=box(`<div class="lk-sub">設定新的主任密碼（4～12 位數字）</div>${pinIn('lk-n1','新的密碼')}${pinIn('lk-n2','再輸入一次')}
+  else if(mode==='newpin') el.innerHTML=box(`<div class="lk-sub">設定新的主任密碼（4～12 位數字）</div>${pinIn('lk-n1','新的密碼')}${pinIn('lk-n2','再輸入一次')}${rem}
     <button class="btn" id="lk-nok">儲存並解鎖</button><div class="lk-err" id="lk-err"></div>`);
   const q=id=>el.querySelector('#'+id), err=t=>{ const e=q('lk-err'); if(e) e.textContent=t; };
   const enter=(id,fn)=>{ const i=q(id); if(i) i.onkeydown=e=>{ e.stopPropagation(); if(e.key==='Enter'){ e.preventDefault(); fn(); } }; };
   const busy=async(id,fn)=>{ const b=q(id); if(!b||b.disabled) return; b.disabled=true; try{ await fn(); }finally{ if(b.isConnected) b.disabled=false; } };
   const go=mode=>{ lockMode=mode; renderLock(); };
+  const remember=()=>{ const c=q('lk-rem'); if(c&&c.checked) setTrust(true); };   // 勾了「記住這台」
   if(mode==='pin'){
     const tryPin=()=>busy('lk-ok',async()=>{ const i=q('lk-pin'); err('');
       const r=await checkPin(i.value);
-      if(r==='ok'){ locked=false; covered=false; lockMode='pin'; touchAct(); renderLock(); return; }
+      if(r==='ok'){ remember(); locked=false; covered=false; lockMode='pin'; touchAct(); renderLock(); if(!VIEW) renderCfg(); return; }
       i.value=''; err(r==='wait'?waitTxt(pinWait()):'密碼不對'); i.focus(); });
     q('lk-ok').onclick=tryPin; enter('lk-pin',tryPin); q('lk-forgot').onclick=()=>go('forgot');
   }
@@ -2987,7 +2998,7 @@ function renderLock(){
   }
   if(q('lk-nok')){
     const save=()=>busy('lk-nok',async()=>{ const e=newPinErr(q('lk-n1').value,q('lk-n2').value); if(e){ err(e); return; }
-      await savePin(q('lk-n1').value); locked=false; covered=false; lockMode='pin'; renderLock(); renderAll();
+      await savePin(q('lk-n1').value); remember(); locked=false; covered=false; lockMode='pin'; renderLock(); renderAll();
       alert('主任密碼已經重設。其他裝置同步後也會換成這組。'); });
     q('lk-nok').onclick=save; enter('lk-n1',()=>q('lk-n2').focus()); enter('lk-n2',save);
   }
@@ -3015,7 +3026,9 @@ function secHtml(){
       <button class="btn mini outline" data-act="sec-pin">更換主任密碼</button></div>
     <div class="row"><label style="cursor:pointer"><input type="checkbox" data-act="sec-lock"${o.lock?' checked':''}> 打開 App 要輸入主任密碼</label>
       ${o.lock?`<span>離開或沒操作超過 <select data-act="sec-min">${LOCK_MINS.map(m=>`<option value="${m}"${m===o.min?' selected':''}>${m}</option>`).join('')}</select> 分鐘就鎖住</span>
-      <button class="btn mini ghost" data-act="lock-now">現在鎖住</button>`:''}</div>
+      ${trusted()?'':'<button class="btn mini ghost" data-act="lock-now">現在鎖住</button>'}`:''}</div>
+    ${o.lock?`<div class="row">${trusted()?'<span class="tag ok">✓ 這台已記住，打開不用輸入</span><button class="btn mini ghost" data-act="sec-untrust">改回要輸入</button>'
+      :'<button class="btn mini outline" data-act="sec-trust">記住這台，打開不用輸入</button>'}</div>`:''}
     ${sync?`<div class="row"><b>同步密碼</b><span class="mut">（新裝置載入全部資料用）</span><button class="btn mini outline" data-act="sync-chpw2">更換同步密碼</button>
       ${window.COMMISSION_SHEET_URL?'':'<button class="btn mini ghost" data-act="sec-logout">在這台裝置登出</button>'}</div>`:''}`;   // 有本機設定檔的電腦登出也會馬上讀回試算表，不放登出
 }
@@ -3318,6 +3331,8 @@ function act(a,t,ev){
       if(!confirm('關掉之後，打開 App 不用再輸入主任密碼（每台裝置都一樣）。\n取消確認時仍然要輸入。確定要關掉？')) return;
       askPin('關掉「打開 App 要輸入主任密碼」').then(ok=>{ if(ok) setLock(false); }); }
   }
+  else if(a==='sec-trust') askPin('記住這台，之後打開不用輸入').then(ok=>{ if(!ok) return; setTrust(true); renderCfg(); renderLock(); });
+  else if(a==='sec-untrust'){ setTrust(false); touchAct(); renderCfg(); renderLock(); }
   else if(a==='sync-chpw2') changeSyncPwDlg();
   else if(a==='sec-logout') logoutDevice();
   else if(a==='me-install'){ if(_installEvt){ const e=_installEvt; _installEvt=null; e.prompt(); } }
