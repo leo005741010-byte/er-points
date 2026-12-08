@@ -328,7 +328,7 @@ if(location.protocol==='file:'||/^(localhost|127\.0\.0\.1)$/.test(location.hostn
 // 只下載 序／日期／品項數量／專師／醫師 欄，其他欄位不下載、不儲存。
 // ============================================================
 const LS='erCommission_v1';
-const APP_VER='2026.12.08a';
+const APP_VER='2026.12.08b';
 const PUBLIC_URL='https://leo005741010-byte.github.io/er-points/';   // 本機檔（file://）產生連結時用
 // ---- 個人查看模式 ----
 // 專師用的入口是 me.html（它載入這同一份程式、但先設 window.VIEW_ONLY）：只顯示本人的點數，
@@ -420,6 +420,7 @@ function normState(s){
   if(!Array.isArray(s.cfg.sharers)) s.cfg.sharers=null;   // null＝跟著試算表名單頁（原統計頁）的專師名單
   s.cfg.big=s.cfg.big||{on:true,min:5000,t:0};   // 單筆通知：on＝要不要發、min＝單筆品項點數的門檻（主任端設定，會同步、也會帶進個人連結）
   s.led=s.led||{};   // 累積點數的確認紀錄（醫師 'd|姓名'、專師 'n|姓名'）{id:{pk,amt,b:{廠牌:點數},at,note,t}｜{del:1,t}}，見 cumAll()（b 是 2026-12-03 起才有、專師 2026-12-04 起才有）
+  s.cfg.xs=s.cfg.xs||{};   // 內科專師每月從平癒速平分先拿的點數 {'115-12':{amt:每位,t}｜{del:1,t}}，見 xsFor()
   s.rv=s.rv||{};     // 廠牌管理卡：廠牌給的點數 {id:{b:廠牌,k:'115-11',at:收到那天,amt,to:算到幾號,note,t}｜{del:1,t}}，見 mgrBase()
   s.data=s.data||{}; s.data.months=s.data.months||{}; s.data.extra=s.data.extra||{};
   s.data.roster=s.data.roster||{}; s.data.roster.np=s.data.roster.np||[]; s.data.roster.doc=s.data.roster.doc||[];
@@ -525,6 +526,28 @@ const capGrpOf=(cfg,pid)=>{ const cp=cfg&&cfg.cap; return cp&&cp.grp&&Array.isAr
 const poolGroupOf=(cfg,pid)=>capGrpOf(cfg,pid)||(cfg&&cfg.pg&&cfg.pg[pid])||'';
 const groupMembers=(cfg,g)=>g?(((cfg.groups||{})[g])||(cfg.cap&&cfg.cap.grp===g&&Array.isArray(cfg.cap.to)?cfg.cap.to:[])):cfg.sharers;
 const inAnyPool=(cfg,name)=>cfg.sharers.includes(name)||Object.values(cfg.groups||{}).some(S=>S.includes(name));
+// 內科專師（2026-12-08 主任，115年12月起）：每個月從平癒速那一組的平分池先拿固定點數（每位一樣，主任每月自己填），
+// 剩下的才給那一組名單（外科專師）平分。內科專師＝平分名單上、不在平癒速那一組名單的人（不另外存名單）。
+// 某個月沒填就沿用前面最近填的那個月；填 0＝那個月不分。池還不夠時，內科每位一樣少、外科先是 0
+const XS_FROM='115-12', XS_PID='pingyu';
+function xsKey(key){ const xs=state.cfg.xs||{}, ks=Object.keys(xs).filter(k=>k>=XS_FROM&&k<=key&&xs[k]&&!xs[k].del).sort(); return ks.length?ks[ks.length-1]:null; }
+// 這個月內科專師的設定 {g:平分組,amt:每位,to:[姓名],k:填在哪個月,own:是不是這個月自己填的}；沒有回 null
+function xsFor(key,cfg){
+  if(!key||key<XS_FROM||!cfg) return null; const sk=xsKey(key); if(!sk) return null;
+  const e=state.cfg.xs[sk], amt=Math.max(0,Math.round(Number(e.amt)||0)), g=poolGroupOf(cfg,XS_PID); if(!amt||!g) return null;
+  const S=groupMembers(cfg,g), to=VIEW?(e.to||[]).slice():(cfg.sharers||[]).filter(n=>n&&!S.includes(n));
+  return to.length?{g,amt,to,k:sk,own:sk===key}:null;
+}
+// 某一組的平分池 p 怎麼分：X＝這一組有內科專師先拿時傳進來。回傳 {each:內科每位, sh:名單每位, left:零頭}
+function poolSplit(p,N,X){
+  let each=0; if(X&&X.to.length){ each=Math.max(0,Math.min(X.amt,Math.floor(p/X.to.length))); p-=each*X.to.length; }
+  const sh=N?Math.floor(p/N):0; return {each,sh,left:p-sh*N};
+}
+// 某人從某一組平分池 p 拿到多少（X＝這個月內科專師的設定，可以是 null）
+function grpShare(cfg,g,p,X,name){
+  const S=groupMembers(cfg,g), x=X&&X.g===g?X:null, s=poolSplit(p,S.length,x);
+  return (S.includes(name)?s.sh:0)+(x&&x.to.includes(name)?s.each:0);
+}
 // 平分分組一律跟著「現在」每件點數表選的廠牌走（2026-11-28 主任：勾選某廠牌的品項，平分只給那個廠牌名單上的 4 位）。
 // 快照是第一次確認時存的，之後才選廠牌的品項（平癒速）快照裡沒有分組，原本會掉進預設那一組（全部平分名單）。
 // 各組名單：快照裡有那一組就用快照的（確認當時固定下來的），快照沒有的組才用現在的
@@ -587,11 +610,15 @@ function calcMonth(key,cfgOverride,upto){
     if(rt.fund){ c.fund+=q*rt.fund; c.fundIt[pid]=(c.fundIt[pid]||0)+q; }
   }); });
   // 平分池：各組的池除以該組名單人數（預設那一組＝平分名單），除不盡的零頭（名單是空的時就是整池）歸到科部
+  // 平癒速那一組：內科專師每位先拿固定點數，剩下的才除以名單人數（見 xsFor）
   c.shareG={}; c.poolLeft=0;
+  const X=xsFor(key,cfg), addSh=(nm,v)=>{ const n=c.np[nm]||(c.np[nm]={it:{},promo:0,share:0,promoB:{}}); n.share+=v; return n; };
+  c.xs=X?Object.assign({},X,{each:0}):null;
   [...new Set(['',...Object.keys(c.poolG)])].forEach(g=>{
-    const S=groupMembers(cfg,g), N=S.length, p=c.poolG[g]||0, sh=N?Math.floor(p/N):0;
-    c.shareG[g]=sh; c.poolLeft+=p-sh*N;
-    S.forEach(nm=>{ (c.np[nm]||(c.np[nm]={it:{},promo:0,share:0,promoB:{}})).share+=sh; }); });
+    const S=groupMembers(cfg,g), x=X&&X.g===g?X:null, s=poolSplit(c.poolG[g]||0,S.length,x);
+    c.shareG[g]=s.sh; c.poolLeft+=s.left;
+    S.forEach(nm=>addSh(nm,s.sh));
+    if(x&&s.each){ c.xs.each=s.each; x.to.forEach(nm=>{ addSh(nm,s.each).xs=s.each; }); } });
   c.share=c.shareG['']||0;   // 預設那一組每人的平分
   c.fund+=c.poolLeft;
   return c;
@@ -603,6 +630,7 @@ function npByBrand(c,name,amt){
   Object.keys(p.promoB||{}).forEach(b=>{ o[b]=(o[b]||0)+Math.round(p.promoB[b]); });
   if(S.length&&S.includes(name)) Object.keys(c.poolBm).forEach(b=>{ o[b]=(o[b]||0)+Math.floor(c.poolBm[b]/S.length); });
   Object.keys(c.shareG).forEach(g=>{ if(g&&groupMembers(cfg,g).includes(name)) o[g]=(o[g]||0)+c.shareG[g]; });
+  if(c.xs&&c.xs.each&&c.xs.to.includes(name)) o[c.xs.g]=(o[c.xs.g]||0)+c.xs.each;   // 內科專師從平癒速那一組先拿的
   const diff=amt-sumVals(o);
   if(diff){ const top=Object.keys(o).sort((x,y)=>o[y]-o[x])[0]; if(top!=null) o[top]+=diff; else o['']=diff; }
   return o;
@@ -679,9 +707,9 @@ function todayMine(name){
   const promo=each.reduce((a,b)=>a+b,0);
   // 用「現在每人的平分」減「不含今天時每人的平分」（各平分組分開算），和月合計對得起來
   let share=0;
-  Object.keys(c.shareG).forEach(g=>{ const S=groupMembers(c.cfg,g); if(!S.length||!S.includes(name)) return;
-    share+=c.shareG[g]-Math.floor(((c.poolG[g]||0)-(t.poolG[g]||0))/S.length); });
-  return {t,rows,each,promo,share,total:promo+share,N,inPool:inAnyPool(c.cfg,name)};
+  Object.keys(c.shareG).forEach(g=>{ const p=c.poolG[g]||0;
+    share+=grpShare(c.cfg,g,p,c.xs,name)-grpShare(c.cfg,g,p-(t.poolG[g]||0),c.xs,name); });
+  return {t,rows,each,promo,share,total:promo+share,N,inPool:inAnyPool(c.cfg,name)||!!(c.xs&&c.xs.to.includes(name))};
 }
 // 某個月每天各加了多少（val(r,c)＝這一筆要算的值）：當月算到今天，其他月份算到月底。
 // 沒有日期或日期不在這個月的列算在 1 日（odd）；日期在今天之後的不算（late）
@@ -1622,8 +1650,7 @@ function ensureMyBrandTrend(){
     MTD['myb:'+b]=(k,d)=>{ const name=viewInfo?viewInfo.name:'', cf=monthCfg(k);
       const f=fd=>(r,c,live)=>Object.keys(r.it).reduce((x,pid)=>x+(brandOf(pid)===b?pidVal(r,c,live,pid,fd):0),0);
       const own=mtdSum(k,d,(r,c,live)=>r.np===name?f('promo')(r,c,live):0), pl=mtdSum(k,d,f('pool'));
-      const S=groupMembers(cf,brandGroup(cf,b));
-      return own+(S.length&&S.includes(name)?Math.floor(pl/S.length):0); };
+      return own+grpShare(cf,brandGroup(cf,b),pl,calcMonth(k).xs,name); };   // 平癒速那一組：內科專師先拿（見 xsFor）
   });
 }
 // 某廠牌的品項在哪一個平分組（''＝預設那一組＝平分名單）
@@ -1711,10 +1738,11 @@ const CUM={
       return {ds,cum}; }
     const ds=dailySums(key,(r,c)=>r.np===name?rowVal(r,c,live,'promo'):0);
     // 平分：各平分組的池各自逐日累計，再除以該組人數（本人在那一組才算）
-    const cf=ds.c.cfg, gs=[...new Set(['',...Object.values(cf.pg||{})])].map(g=>{ const S=groupMembers(cf,g);
-      return {N:S.length,in:S.includes(name),sum:dailySums(key,(r,c)=>Object.keys(r.it).reduce((x,pid)=>x+(poolGroupOf(c.cfg,pid)===g?pidVal(r,c,live,pid,'pool'):0),0)).sum}; }).filter(x=>x.in&&x.N);
+    // 平癒速那一組有內科專師先拿時（ds.c.xs），照同一個分法（grpShare）
+    const cf=ds.c.cfg, X=ds.c.xs, gs=[...new Set(['',...Object.values(cf.pg||{})])].filter(g=>groupMembers(cf,g).includes(name)||(X&&X.g===g&&X.to.includes(name))).map(g=>
+      ({g,sum:dailySums(key,(r,c)=>Object.keys(r.it).reduce((x,pid)=>x+(poolGroupOf(c.cfg,pid)===g?pidVal(r,c,live,pid,'pool'):0),0)).sum}));
     const cum=[0], cum2=[0], acc=gs.map(()=>0);   // cum2＝只算主要、不加平分
-    for(let d=1,a=0;d<=ds.D;d++){ a+=ds.sum[d]; cum2[d]=a; let s=0; gs.forEach((x,i)=>{ acc[i]+=x.sum[d]; s+=Math.floor(acc[i]/x.N); }); cum[d]=a+s; }
+    for(let d=1,a=0;d<=ds.D;d++){ a+=ds.sum[d]; cum2[d]=a; let s=0; gs.forEach((x,i)=>{ acc[i]+=x.sum[d]; s+=grpShare(cf,x.g,acc[i],X,name); }); cum[d]=a+s; }
     return {ds,cum,cum2,legend:['我的點數（主要＋平分）','只算主要（不含平分）']}; },
 };
 // 各指標「某個月 1 日到第 d 天」的累計（給「較上月同期」用）。沒列在這裡的指標（例如每小時）本來就是比率，照舊比整個月
@@ -2408,11 +2436,36 @@ function mgrCard(b,i,ca){
   const sid='mg:'+b;
   return `<details class="card sec" data-sec="${esc(sid)}"${isOpen(sid)?' open':''}><summary><span>${eb} 管理</span>`+
     `<span class="sum-amt">${M.tot!=null?`給的 ${fmt(M.tot)}`:'這個月還沒記給的點數'}</span>${M.left?`<span class="tag no">還沒確認 ${fmt(M.left)}</span>`:'<span class="tag ok">✓ 都確認了</span>'}</summary>
-    ${tiles}
+    ${tiles}${xsCardHtml(b,i,k)}
     <h3>${eb}給的點數</h3>${recs}${addRow}
     <h3 id="mg-ppl-${i}">每個人</h3>${pTable}
     ${sub('mgr-rows:'+b,'明細',`${M.rows.length} 筆`,rowsH)}
     ${yH?sub('mgr-year:'+b,'各月合計',`${ks.length} 個月`,yH):''}</details>`;
+}
+// 平癒速管理卡裡的「內科專師」：這個月每位先拿幾點（115年12月起，見 xsFor）。名單＝平分名單上、不在這一組名單的人
+const xsTo=cfg=>{ const g=poolGroupOf(cfg,XS_PID), S=g?groupMembers(cfg,g):[]; return {g,S,to:g?(cfg.sharers||[]).filter(n=>n&&!S.includes(n)):[]}; };
+function xsCardHtml(b,i,k){
+  if(!k||k<XS_FROM||brandOf(XS_PID)!==b) return '';
+  const cfg=monthCfg(k), {g,to}=xsTo(cfg); if(!g) return '';
+  const sk=xsKey(k), e=sk?state.cfg.xs[sk]:null, amt=e?Math.max(0,Math.round(Number(e.amt)||0)):null, own=sk===k;
+  const c=state.data.months[k]?calcMonth(k):null, each=c&&c.xs?c.xs.each:0, dr=(rvDraft[b]||{}).xs;
+  const st=amt==null?'<span class="tag no">這個月還沒填</span>':!own?`<span class="tag">沿用 ${keyLabel(sk)}</span>`:'';
+  const now=amt&&c&&each<amt?`<span class="tag no">目前每位 ${fmt(each)}</span>`:'';
+  return `<h3>內科專師</h3><div class="row"><label>每位 <input type="number" id="xs-amt-${i}" data-rv="xs" data-b="${esc(b)}" min="0" step="1" inputmode="numeric" style="width:100px" value="${esc(dr!=null?dr:own?amt:'')}" placeholder="${amt!=null&&!own?amt:''}"></label>`+
+    `<button class="btn mini" data-act="xs-save" data-b="${esc(b)}" data-i="${i}">記下</button>${st}${now}</div>`+
+    `<div class="chips">${to.map(n=>`<span class="chip">${esc(n)}</span>`).join('')||'<span class="mut">沒有人</span>'}</div>`;
+}
+function xsSave(b,i){
+  const inp=$('xs-amt-'+i); if(!inp||!cur) return;
+  const v=String(inp.value).replace(/,/g,'').trim();
+  if(v===''){ alert('請輸入內科專師每位的點數（這個月不分就填 0）。'); inp.focus(); return; }
+  const amt=Math.round(Number(v)); if(!(amt>=0)){ alert('點數要是 0 或以上的整數。'); inp.focus(); return; }
+  const {S,to}=xsTo(monthCfg(cur));
+  if(!confirm(amt?`${keyLabel(cur)}：內科專師每位 ${fmt(amt)} 點？\n\n${to.join('、')}（${to.length} 位，合計 ${fmt(amt*to.length)}）\n從${b}的平分先扣，剩下的由${b}名單 ${S.length} 位平分。\n之後的月份沒另外填，就沿用這個數字。`
+    :`${keyLabel(cur)}：內科專師這個月不分（0 點）？`)) return;
+  state.cfg.xs[cur]={amt,t:Date.now()};
+  if(rvDraft[b]) delete rvDraft[b].xs; ui['mg:'+b]=true; if(document.activeElement&&document.activeElement.blur) document.activeElement.blur();
+  saveState(); renderAll();
 }
 // 給的點數：這個月的紀錄表（可刪）
 function rvRecsHtml(M){
@@ -2605,7 +2658,7 @@ function buildPayload(){
   Object.assign(rates,liveRates());
   Object.keys(state.pay).forEach(k=>{ const pm=state.pay[k]; if(!pm||(!Object.keys(pm.paid||{}).length&&!pm.cfgT)) return;
     pay[k]={paid:pm.paid||{},cfg:pm.cfg||null,cfgT:pm.cfgT||0}; });
-  return {v:1,cfg:{rates,tR:c.tR||0,sharers:c.sharers,tS:c.tS||0,url:sheetUrl(),tU:c.tU||0,views:c.views||{},rateSets:c.rateSets||{},hist:c.hist||{},big:c.big||{on:true,min:5000,t:0},brand:c.brand||null,lock:c.lock||null,bShare:c.bShare||null,cap:c.cap||null,mgr:c.mgr||null,sec:c.sec||null},pay,led:state.led||{},rv:state.rv||{}};
+  return {v:1,cfg:{rates,tR:c.tR||0,sharers:c.sharers,tS:c.tS||0,url:sheetUrl(),tU:c.tU||0,views:c.views||{},rateSets:c.rateSets||{},hist:c.hist||{},big:c.big||{on:true,min:5000,t:0},brand:c.brand||null,lock:c.lock||null,bShare:c.bShare||null,cap:c.cap||null,mgr:c.mgr||null,sec:c.sec||null,xs:c.xs||{}},pay,led:state.led||{},rv:state.rv||{}};
 }
 const rateSum=r=>r?FIELDS.reduce((t,f)=>t+(Number(r[f])||0),0):0;
 // 本機設定檔（sheet-config.js）的預設值新增了欄位（例如後來才加的科部）時，把還沒填過的欄位補成明確數字、
@@ -2651,6 +2704,8 @@ function mergeRemote(rm){
   c.views=c.views||{}; c.rateSets=c.rateSets||{};
   Object.keys(rc.rateSets||{}).forEach(k=>{ const a=rc.rateSets[k], b=c.rateSets[k]; if(a&&(!b||(a.t||0)>(b.t||0))){ c.rateSets[k]=a; ch=true; } });   // 各月的點數：逐月看修改時間
   Object.keys(rc.views||{}).forEach(n=>{ const a=rc.views[n], b=c.views[n]; if(a&&(!b||(a.t||0)>(b.t||0))){ c.views[n]=a; ch=true; } });
+  c.xs=c.xs||{};
+  Object.keys(rc.xs||{}).forEach(k=>{ const a=rc.xs[k], b=c.xs[k]; if(a&&(!b||(a.t||0)>(b.t||0))){ c.xs[k]=a; ch=true; } });   // 內科專師每月的點數：逐月看修改時間
   c.hist=c.hist||{};
   Object.keys(rc.hist||{}).forEach(k=>{ const a=rc.hist[k], b=c.hist[k]; if(a&&(!b||(a.t||0)>(b.t||0))){ c.hist[k]=a; ch=true; } });   // 歷史月份：逐月看修改時間
   if(rc.url&&((rc.tU||0)>(c.tU||0)||!sheetUrl())){
@@ -3097,6 +3152,10 @@ function viewBlob(key){
   const led=Object.keys(state.led||{}).map(id=>state.led[id]).filter(r=>r&&!r.del&&r.pk==='n|'+name).map(r=>Object.assign({amt:Number(r.amt)||0,at:r.at||'',note:r.note||''},r.b?{b:cleanB(r.b)}:{}));   // 專師累積點數（2026-12-04 起）
   const b={v:1,role:'n',name,url:sheetUrl(),rates:npRates(live.products),sets,n:live.sharers.length,inPool:live.sharers.includes(name),months,led,big:bigBlob()};
   const vg=vgOf(live); if(vg) b.vg=vg;
+  // 內科專師每月先拿的點數：每個填過的月份只給每位幾點、幾位、本人是不是（不給名單）
+  const xs={}; Object.keys(state.cfg.xs||{}).forEach(k=>{ const e=state.cfg.xs[k]; if(!e||e.del) return;
+    const X=xsFor(k,monthCfg(k)); xs[k]=X?{amt:X.amt,n:X.to.length,in:X.to.includes(name)}:{amt:0}; });
+  if(Object.keys(xs).length) b.xs=xs;
   if(Object.keys(brand).length){ b.brand=brand; if(bsp.length) b.bsp=bsp; }
   if(liveCap()) b.cap=capV(liveCap());
   return b;
@@ -3183,6 +3242,9 @@ function applyView(b){
   state.cfg.cap=b.cap?Object.assign({},b.cap,{t:0}):null;   // 每一筆主要上限
   state.cfg.big=b.big?{on:!!b.big.on,min:Number(b.big.min)||0,p:b.big.p||{}}:{on:false,min:0,p:{}};   // 主任那邊還是舊版放的內容就沒有這一段：先不通知
   state.cfg.rateSets={}; Object.keys(b.sets||{}).forEach(k=>{ state.cfg.rateSets[k]={r:full(b.sets[k]),t:0}; });
+  state.cfg.xs={}; Object.keys((!doc&&b.xs)||{}).forEach(k=>{ const e=b.xs[k]||{}, to=e.in?[b.name]:[];   // 內科專師：名單只知道人數，用另一種佔位名字補滿
+    while(to.length<(Number(e.n)||0)) to.push('\u0002'+to.length);
+    state.cfg.xs[k]={amt:Number(e.amt)||0,to,t:0}; });
   state.pay={}; state.led={};
   (b.led||[]).forEach((r,i)=>{ state.led['v'+i]=Object.assign({pk:(doc?'d|':'n|')+b.name,amt:Number(r.amt)||0,at:r.at||'',note:r.note||'',t:1},r.b?{b:r.b}:{}); });
   Object.keys(b.months||{}).forEach(k=>{ const m=b.months[k], pm=state.pay[k]={paid:{}};
@@ -3236,6 +3298,9 @@ function renderMe(ks){
   const bb=p.bb||{}, pB=(c.np[name]||{}).promoB||{}, bPromo=b=>Math.round(pB[b]||0), bSh=b=>(bb[b]||0)-bPromo(b);
   const bl=!brandList().length?[]:brandList().concat(Math.round(bb['']||0)?['']:[]), bName=b=>b||'其他品項';
   const bN=b=>groupMembers(c.cfg,brandGroup(c.cfg,b)).length;
+  // 平癒速那一組有內科專師先拿時的說明（見 xsFor）
+  const xsTxt=b=>{ const X=c.xs; if(doc||!X||!X.each||X.g!==brandGroup(c.cfg,b)) return '';
+    return X.to.includes(name)?`，內科專師每位 ${fmt(X.each)}`:`，平分池先扣內科專師 ${X.to.length} 位 × ${fmt(X.each)}，剩下 ÷ ${bN(b)} 位`; };
   const bUnits=b=>Object.keys(p.it).reduce((t,pid)=>t+(brandOf(pid)===b?p.it[pid]:0),0);   // 醫師：該廠牌品項的件數
   const grpTxt=c.cfg.pg?(bl.length?bl.filter(b=>b).map(b=>`${esc(b)}品項 ${bN(b)} 位`).join('、'):`${N} 位（部分品項另有自己的平分名單）`):`${N} 位`;
   const expl0=[...new Set([...productList().map(x=>x.id),...Object.keys(c.cfg.products||{})])]
@@ -3287,7 +3352,7 @@ function renderMe(ks){
         return `<tr><td class="l">${esc(prodName(x.pid))}</td><td class="n">${fmt(x.r.promo)}</td><td class="n">${fmt(x.r.pool)}</td><td class="n">${gN?fmt2(x.r.pool/gN)+`<small class="mut">（÷${gN}）</small>`:'—'}</td></tr>`; }).join('')||
        '<tr><td class="l mut" colspan="4">還沒有設定</td></tr>')+`</tbody></table></div>
       <div class="sub2">${(()=>{ const cp=c.cfg.cap; return cp&&cp.pids?`<b>${esc(capItems(cp))}</b>：每一筆合計最多 ${fmt(cp.max)} 件算主要${cp.from?`（${capDate(cp.from)} 起）`:''}，超過的件數放進${capToTxt(c.cfg)}${p.capQ?`（這個月你有 ${fmt(p.capQ)} 件超過）`:''}。<br>`:''; })()}<b>主要</b>：這一件由你主要負責時，你得到的點數。<b>平分</b>：每一件另外提供、由平分名單上的 ${grpTxt} 均分的點數，不管是誰主要，名單上每個人都有${p.share||!c.pool?'':'（你目前不在平分名單內）'}。<br>
-      這個月：${bl.length?bl.map(b=>`${esc(bName(b))} ${fmt(bb[b]||0)} 點（主要 ${fmt(bPromo(b))}＋平分 ${fmt(bSh(b))}${bN(b)?`，平分池 ÷ ${bN(b)} 位`:''}）`).join('＋')
+      這個月：${bl.length?bl.map(b=>`${esc(bName(b))} ${fmt(bb[b]||0)} 點（主要 ${fmt(bPromo(b))}＋平分 ${fmt(bSh(b))}${xsTxt(b)||(bN(b)?`，平分池 ÷ ${bN(b)} 位`:'')}）`).join('＋')
         :`主要 ${fmt(p.promo)} 點（自己主要的件數 × 上表的主要點數）＋平分 ${fmt(p.share)} 點（${c.cfg.pg?'各平分池 ÷ 各自的人數':`全體平分池 ${fmt(c.pool)} 點 ÷ ${N} 位`}）`}＝ ${fmt(p.amt)} 點。</div></details>`);
   const each=r=>rowVal(r,c,ratesFor(cur),f);   // 專師：算進每一筆上限
   el.innerHTML=`<details class="card sec" data-sec="me-rows"${isOpen('me-rows')?' open':''}><summary><span>${doc?'這個月的明細':'這個月的主要明細'}</span><span class="sum-amt">${rows.length} 筆</span></summary>
@@ -3363,6 +3428,7 @@ function act(a,t,ev){
     const el=$(a==='rv-open'?'rv-row-'+i:'mg-ppl-'+i); if(el) el.scrollIntoView({behavior:'smooth',block:'center'});
     if(a==='rv-open'){ const inp=$('rv-amt-'+i); if(inp) inp.focus({preventScroll:true}); } }
   else if(a==='rv-add') rvAdd(t.dataset.b,t.dataset.i);
+  else if(a==='xs-save') xsSave(t.dataset.b,t.dataset.i);
   else if(a==='rv-dlg') showRv(t.dataset.b);
   else if(a==='rv-del') rvDel(t.dataset.id);
   else if(a==='mgr-on'||a==='mgr-off') setMgr(t.dataset.b,a==='mgr-on');
@@ -3516,7 +3582,7 @@ function act(a,t,ev){
       // 開著雲端同步時，雲端（別台裝置）上較新的內容才不會又併回來
       c.tR=c.tS=now;
       const restore=(curO,bak)=>{ Object.keys(bak).forEach(k=>{ if(bak[k]) bak[k].t=now; }); Object.keys(curO||{}).forEach(k=>{ if(!bak[k]) bak[k]={del:1,t:now}; }); };
-      restore(old.cfg.rateSets,c.rateSets); restore(old.cfg.hist,c.hist); restore(old.led,s2.led); restore(old.rv,s2.rv);
+      restore(old.cfg.rateSets,c.rateSets); restore(old.cfg.hist,c.hist); restore(old.cfg.xs,c.xs); restore(old.led,s2.led); restore(old.rv,s2.rv);
       c.brand=Object.assign({},c.brand,{m:Object.assign({},(c.brand&&c.brand.m)||{}),t:now});
       if(c.mgr) c.mgr=Object.assign({},c.mgr,{t:now});
       c.big=Object.assign({on:true,min:5000},c.big,{t:now});
