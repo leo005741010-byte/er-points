@@ -328,7 +328,7 @@ if(location.protocol==='file:'||/^(localhost|127\.0\.0\.1)$/.test(location.hostn
 // 只下載 序／日期／品項數量／專師／醫師 欄，其他欄位不下載、不儲存。
 // ============================================================
 const LS='erCommission_v1';
-const APP_VER='2026.12.10a';
+const APP_VER='2026.12.12a';
 const PUBLIC_URL='https://leo005741010-byte.github.io/er-points/';   // 本機檔（file://）產生連結時用
 // ---- 個人查看模式 ----
 // 專師用的入口是 me.html（它載入這同一份程式、但先設 window.VIEW_ONLY）：只顯示本人的點數，
@@ -367,9 +367,10 @@ const mePk=()=>(isDocView()?'d|':'n|')+(viewInfo?viewInfo.name:'');
 const PRODUCTS=[
   {id:'dressing',name:'水性',  re:/^(?!.*銀).*(敷料|水性)/},   // 「銀離子…敷料」是另一個品項，不可算進來
   {id:'scar',    name:'除疤',  re:/疤(?!.*(膠片|貼片))/},   // 試算表「疤痕凝膠」；「疤痕膠片／除疤貼片」是另一個品項，不可算進來
-  {id:'glue',    name:'黏著',  re:/黏著|黏合/},
+  {id:'glue',    name:'黏著',  re:/^(?!.*高階).*(黏著|黏合)/},   // 「高階黏著」是另一個品項，不可算進來
   {id:'repair',  name:'修護液',re:/修護/},
   {id:'pingyu',  name:'平癒速',re:/平癒/},   // 試算表 11月分頁起「平癒速」（HA035）
+  {id:'higlue',  name:'高階黏著',re:/高階/},   // 試算表 12月分頁起「高階黏著」（OSWD01）；廠牌跟著平癒速（見 applyJoin）
   {id:'film',    name:'膠片',  re:/^(?!.*銀).*(膠片|貼片)/},   // 試算表「疤痕膠片」（10月分頁起）
   {id:'silver',  name:'銀泡棉(大)',re:/^(?!.*小).*銀/},   // 欄名有「銀」、沒有「小」：11月起分大小，「銀泡棉」「銀泡棉(大)」都算這一項（id 沿用原本的 silver，點數與廠牌設定留著）
   {id:'silverS', name:'銀泡棉(小)',re:/^(?=.*銀).*小/},   // 試算表 11月分頁「銀泡棉(小)」
@@ -943,7 +944,7 @@ const isSkipRow=r=>isInvRow(r)||OPD_RE.test(normName(r&&r.np));
 const INV_SHEET='庫存計算';
 // 「庫存計算」第一列的欄名（試算表 Apps Script 的 CALC_HDR）：數量＝品項名、之後的存量＝「○○存」、差異＝「○○差」。
 // 照欄名找欄位（2026-11-23 加平癒速時欄位往後移了；舊的 30 欄格式也讀得到，沒有的品項當作沒盤）
-const INV_ITEMS=[['dressing','水性','水性'],['scar','去疤','去疤'],['glue','黏著','黏著'],['repair','修護液','修護液'],['pingyu','平癒速','平癒速'],
+const INV_ITEMS=[['dressing','水性','水性'],['scar','去疤','去疤'],['glue','黏著','黏著'],['repair','修護液','修護液'],['pingyu','平癒速','平癒速'],['higlue','高階黏著','高階黏著'],
   ['film','膠片','膠片'],['silver','銀泡棉(大)','銀大'],['silverS','銀泡棉(小)','銀小']];
 const INV_PIDS=INV_ITEMS.map(x=>x[0]);
 const LS_INV_OK='erCommission_invOk';   // 這台裝置按過「知道了」的盤點不符提醒
@@ -1099,6 +1100,17 @@ function applySplit(){
     const mg=c.mgr&&c.mgr.m; if(mg&&mg[old]&&!mg[nb]) c.mgr={m:Object.assign({},mg,{[nb]:1}),t:now};
   });
   if(ch) c.brand=Object.assign({},b,{m:Object.assign({},b.m),sp,t:now});
+  return ch;
+}
+// 跟著別的品項放進同一個廠牌（2026-12-12 主任：高階黏著歸在平癒速裡面）：品項還沒選廠牌時，設成它跟的那個品項現在的廠牌，
+// 平分、內科專師先拿、管理卡、確認就都跟那一組一起算。每個品項只設一次（cfg.brand.jn 記著，跟著同步），之後主任在每件點數表自己改也不會被改回去
+const JOIN_PIDS={higlue:'pingyu'};
+function applyJoin(){
+  const c=state.cfg, b=c.brand; if(!b||!b.m) return false;
+  const jn=(b.jn||[]).slice(), m=Object.assign({},b.m); let ch=false;
+  Object.keys(JOIN_PIDS).forEach(pid=>{ const to=m[JOIN_PIDS[pid]]; if(jn.includes(pid)||!to) return;
+    jn.push(pid); ch=true; if(!m[pid]) m[pid]=to; });
+  if(ch) c.brand=Object.assign({},b,{m,jn,t:Date.now()});
   return ch;
 }
 // 原本只在電腦本機的「廠牌管理頁」併進來（2026-12-03）：本機設定檔有 COMMISSION_MGR_IMPORT={ls:舊頁的儲存鍵,brand:廠牌,mgr:[要開管理卡的廠牌],v}
@@ -1588,7 +1600,7 @@ function refreshCfgRow(pid){
 }
 
 // ---------- 組成橫條 ----------
-const PROD_COLOR={dressing:'#1a4a7a',scar:'#5b9bd5',glue:'#ed7d31',repair:'#2e9e6b',pingyu:'#9b59b6',film:'#c0504d',silver:'#6c7a89',silverS:'#a3b1bf'}, XCOLOR=['#8e6bb5','#c9a34a','#4fb3bf','#d16a8a'];
+const PROD_COLOR={dressing:'#1a4a7a',scar:'#5b9bd5',glue:'#ed7d31',repair:'#2e9e6b',pingyu:'#9b59b6',higlue:'#d16a8a',film:'#c0504d',silver:'#6c7a89',silverS:'#a3b1bf'}, XCOLOR=['#8e6bb5','#c9a34a','#4fb3bf','#d16a8a'];
 function prodColor(pid){ if(PROD_COLOR[pid]) return PROD_COLOR[pid]; const i=productList().map(p=>p.id).filter(x=>!PROD_COLOR[x]).indexOf(pid); return XCOLOR[(i<0?0:i)%XCOLOR.length]; }
 // 一條橫的長方形，各部分照占比分色；下面逐項列出點數與百分比。parts=[{label,note,v,c}]，由大到小排；0 的不畫、列在最後
 function mixHtml(parts){
@@ -2795,6 +2807,7 @@ async function syncNow(){
     if(applyLockVer()) ch=true;
     if(applyPatches()) ch=true;
     if(applySplit()) ch=true;
+    if(applyJoin()) ch=true;
     if(applyMgrImport()) ch=true;
     if(applyUnpay()) ch=true;
     if(ch){ saveState(true); renderAll(); }
@@ -3688,7 +3701,7 @@ if(VIEW){
   loadView();
   setInterval(()=>{ if(document.visibilityState==='visible'){ loadView(); refresh(true); } },60*1000);
 }else{
-  if(!sync){ const a=applyDefaults(), b=applyHistory(), u=applyUrlVer(), l=applyLockVer(), p=applyPatches(), s=applySplit(), i=applyMgrImport(), x=applyUnpay(); if(a||b||u||l||p||s||i||x) saveState(true); }
+  if(!sync){ const a=applyDefaults(), b=applyHistory(), u=applyUrlVer(), l=applyLockVer(), p=applyPatches(), s=applySplit(), j=applyJoin(), i=applyMgrImport(), x=applyUnpay(); if(a||b||u||l||p||s||j||i||x) saveState(true); }
   renderAll();
   renderSync();
   refresh(true);
