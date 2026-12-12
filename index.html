@@ -328,7 +328,7 @@ if(location.protocol==='file:'||/^(localhost|127\.0\.0\.1)$/.test(location.hostn
 // 只下載 序／日期／品項數量／專師／醫師 欄，其他欄位不下載、不儲存。
 // ============================================================
 const LS='erCommission_v1';
-const APP_VER='2026.12.12b';
+const APP_VER='2026.12.12c';
 const PUBLIC_URL='https://leo005741010-byte.github.io/er-points/';   // 本機檔（file://）產生連結時用
 // ---- 個人查看模式 ----
 // 專師用的入口是 me.html（它載入這同一份程式、但先設 window.VIEW_ONLY）：只顯示本人的點數，
@@ -1677,8 +1677,6 @@ const TREND={
   cost:   {title:'原始總點數',  unit:'點', get:k=>calcMonth(k).cost, hist:histCost},
   diff:   {title:'總點數差',    unit:'點', get:k=>{ const c=calcMonth(k); return c.sales-c.cost; }, hist:k=>histSales(k)-histCost(k), est:1},
   rebate: {title:'折讓點數',    unit:'點', get:k=>{ const c=calcMonth(k); return c.cost-c.vendor; }, hist:k=>histCost(k)-histVendor(k), est:1},
-  docPts: {title:'醫師點數',    unit:'點', get:k=>people(calcMonth(k)).reduce((t,p)=>t+(p.role==='d'&&p.name?p.amt||0:0),0)},   // 醫師管理卡的磚（2026-12-12）
-  npPts:  {title:'專師點數',    unit:'點', get:k=>people(calcMonth(k)).reduce((t,p)=>t+(p.role==='n'&&p.name?p.amt||0:0),0)},   // 專師管理卡的磚
   gj:     {title:'公積點數',    unit:'點', get:k=>{ const x={}, L=brandList().map(b=>gjBal(b,k,x)).filter(Boolean); return L.length?L.reduce((a,G)=>a+G.bal,0):null; }},   // 各廠牌（有記給的點數的）累積到那個月的公積點數
   myamt:  {title:'我的點數',    unit:'點', get:k=>meOf(k).amt},
   myunits:{get title(){ return isDocView()?'我的件數':'我的主要件數'; },unit:'件', get:k=>sumVals(meOf(k).it)},
@@ -2415,20 +2413,14 @@ function mgrCards(ca,MB){
 function pplCard(role,MB){
   if(!cur) return '';
   const bs=Object.keys(MB||{}); if(!bs.length) return '';
-  const who=role==='d'?'醫師':'專師', sid='pp:'+role, P={}, F=['pts','got','pre','left','cl','ahead'], clB={};
+  const who=role==='d'?'醫師':'專師', sid='pp:'+role, P={}, F=['pts','got','pre','left','cl','ahead'];
   bs.forEach(b=>MB[b].ppl.forEach(x=>{ if(x.role!==role) return;
-    const y=P[x.pk]||(P[x.pk]={pk:x.pk,name:x.name,now:0}); F.forEach(f=>{ y[f]=(y[f]||0)+(x[f]||0); });
-    y.now+=Math.max(0,x.pts-x.got); clB[b]=(clB[b]||0)+(x.cl||0); }));
+    const y=P[x.pk]||(P[x.pk]={pk:x.pk,name:x.name}); F.forEach(f=>{ y[f]=(y[f]||0)+(x[f]||0); }); }));
   const L=Object.values(P).sort((x,y)=>y.left-x.left||y.pts-x.pts||x.name.localeCompare(y.name,'zh-Hant'));
-  const T=f=>L.reduce((t,x)=>t+(x[f]||0),0), cuts=bs.map(b=>({b,c:MB[b].cut}));
-  const ct=cuts.every(z=>isoOfCut(z.c)===isoOfCut(cuts[0].c))?cutTxt(cuts[0].c):'';   // 各廠牌給到同一天才寫日期
+  const T=f=>L.reduce((t,x)=>t+(x[f]||0),0), cuts=bs.map(b=>MB[b].cut);
+  const ct=cuts.every(c=>isoOfCut(c)===isoOfCut(cuts[0]))?cutTxt(cuts[0]):'';   // 各廠牌給到同一天才寫日期
   const clH=ct?`到 ${ct}`:'給到那天';
-  const tiles=`<div class="tiles">
-    <div class="tile clk" data-act="trend" data-m="${role==='d'?'docPts':'npPts'}" role="button"><span class="tg">📈</span><div class="l">${who}點數</div><div class="v">${fmt(T('pts'))}</div><div class="s">${L.filter(x=>x.pts).length} 位</div></div>
-    <div class="tile ${T('left')?'due':'ok'}"><div class="l">還沒確認</div><div class="v">${T('left')?fmt(T('left')):'✓'}</div>`+
-      `<div class="s">${T('left')?[T('now')?`這個月 ${fmt(T('now'))}`:'',T('pre')?`之前月份 ${fmt(T('pre'))}`:''].filter(Boolean).join('・'):'都確認了'}</div></div>
-    <div class="tile clk ${T('cl')?'due':'ok'}" data-act="led-all" data-role="${role}" role="button"><span class="tg">➜</span><div class="l">${clH}要確認</div><div class="v">${T('cl')?fmt(T('cl')):'✓'}</div>`+
-      `<div class="s">${cuts.map(z=>`${esc(z.b)}${ct?'':` 到 ${cutTxt(z.c)}`} ${fmt(clB[z.b]||0)}`).join('・')}</div></div></div>`;
+  // 卡裡只放每個人的表（2026-12-12 主任：醫師點數、還沒確認、給到那天要確認三塊磚不用）
   const pTable=L.length?(T('cl')?`<div class="row" style="margin:0 0 8px"><button class="btn mini" data-act="led-all" data-role="${role}">${who}${ct?`給到 ${ct} `:''}全部確認…</button></div>`:'')+
     `<div class="tw"><table class="ppl"><thead><tr><th class="l">姓名</th><th>這個月</th><th>已確認</th><th>之前月份<br>還沒確認</th><th>還沒確認<br><small>全部</small></th><th>${clH}<br>要確認</th><th class="l"></th></tr></thead><tbody>`+
     L.map(x=>`<tr><td class="l nmc"><button class="nm" data-act="detail" data-k="${esc(x.pk)}" title="看逐筆明細">${esc(x.name)}</button></td><td class="n sub" data-l="這個月">${fmt(x.pts)}</td><td class="n sub" data-l="已確認">${fmt(x.got)}</td>`+
@@ -2438,7 +2430,7 @@ function pplCard(role,MB){
     :`<div class="mut">這個月沒有${who}的點數</div>`;
   return `<details class="card sec" data-sec="${sid}"${isOpen(sid)?' open':''}><summary><span>${who}管理</span>`+
     `<span class="sum-amt">這個月 ${fmt(T('pts'))}</span>${T('left')?`<span class="tag no">還沒確認 ${fmt(T('left'))}</span>`:'<span class="tag ok">✓ 都確認了</span>'}</summary>
-    ${tiles}<h3>每個人</h3>${pTable}</details>`;
+    ${pTable}</details>`;
 }
 function mgrCard(b,i,ca,M){
   const k=cur, eb=esc(b), pv=mgrBase(b,shiftKey(k,-1)), isNow=k===todayKey();
