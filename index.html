@@ -328,7 +328,7 @@ if(location.protocol==='file:'||/^(localhost|127\.0\.0\.1)$/.test(location.hostn
 // 只下載 序／日期／品項數量／專師／醫師 欄，其他欄位不下載、不儲存。
 // ============================================================
 const LS='erCommission_v1';
-const APP_VER='2026.12.12a';
+const APP_VER='2026.12.12b';
 const PUBLIC_URL='https://leo005741010-byte.github.io/er-points/';   // 本機檔（file://）產生連結時用
 // ---- 個人查看模式 ----
 // 專師用的入口是 me.html（它載入這同一份程式、但先設 window.VIEW_ONLY）：只顯示本人的點數，
@@ -1409,29 +1409,21 @@ function renderMonth(){
   if(brandList().length) h+=`<div class="tiles">${brandList().map(b=>`<div class="tile clk" data-act="trend" data-m="${esc('bs:'+b)}" role="button"><span class="tg">📈</span><div class="l">${esc(b)} 品項總點數</div><div class="v">${fmt(c.bs[b]||0)}</div><div class="s">${vsPrevHtml('bs:'+b,cur)}</div></div>`).join('')}</div>`;
   // 組成橫條：這個月的品項總點數，各品項各佔多少
   h+=mixCard('品項總點數的組成',pids.map(pid=>({label:prodName(pid),note:c.prod[pid]+' 件',v:c.prod[pid]*rateOf(c.cfg,pid).price,c:prodColor(pid)})));
-  // 各廠牌給的點數（主任自己記，✎ 記一筆）與公積點數（2026-12-03 主任：＝廠牌給的點數－已確認的點數）。
-  // 原始總點數（含各廠牌）、總點數差、折讓點數、科部 2026-12-03 拿掉
+  // 公積點數（2026-12-03 主任：＝廠牌給的點數－已確認的點數，各廠牌合併一塊）。
+  // 2026-12-12 主任：這一排只留公積點數——總點數、各廠牌總點數、各廠牌給的點數、還沒確認拿掉
+  // （給的點數在各廠牌管理卡記；每個人還沒確認的在醫師管理、專師管理）
   const gx={ca,cb:{}}; gx.cb[cur]=confirmedB(cur,ca);
-  const gjs=brandList().map(b=>({b,M:mgrBase(b,cur,gx.cb[cur]),G:gjBal(b,cur,gx)})), gjL=gjs.filter(x=>x.G), gjT=gjL.reduce((t,x)=>t+x.G.bal,0);
-  const cutNeed=b=>{ const cd=cutDef(b); if(!cd) return null; return {cd,v:Object.values(ca).reduce((t,x)=>t+(x.role==='n'||x.role==='d'?cutLeft(x,b,cd):0),0)}; };   // 給到那天，大家還要確認多少
-  const rvTile=({b,M})=>{ const cn=cutNeed(b);
-    return `<div class="tile clk" data-act="trend" data-m="${esc('rv:'+b)}" role="button"><span class="tg">📈</span><div class="l">${esc(b)}給的點數</div><div class="v${M.tot==null?' mut':''}">${M.tot==null?'—':fmt(M.tot)}</div>`+
-    `<div class="s">${M.tot==null?'這個月還沒記':`算到 ${mdTxt(cur,M.C)}・${M.rv.length} 筆`}</div>`+
-    (cn?`<div class="s">給到 ${cutTxt(cn.cd)} 要確認 <b>${fmt(cn.v)}</b></div>`:'')+
-    `<div class="s"><button class="btn mini outline" data-act="rv-dlg" data-b="${esc(b)}" style="margin-top:4px">✎ 記一筆</button>${cn&&cn.v?` <button class="btn mini" data-act="led-all" data-role="all" data-b="${esc(b)}" data-to="${isoOfCut(cn.cd)}" style="margin-top:4px">確認…</button>`:''}</div></div>`; };
+  const gjL=brandList().map(b=>({b,G:gjBal(b,cur,gx)})).filter(x=>x.G), gjT=gjL.reduce((t,x)=>t+x.G.bal,0);
   const gjTile=gjL.length?`<div class="tile clk${gjT<0?' due':''}" data-act="trend" data-m="gj" role="button"><span class="tg">📈</span><div class="l">公積點數</div><div class="v">${fmt(gjT)}</div>`+
       `<div class="s">${gjL.map(x=>`${esc(x.b)} ${fmt(x.G.bal)}`).join('・')}</div></div>`
     :`<div class="tile"><div class="l">公積點數</div><div class="v mut">—</div><div class="s">還沒記給的點數</div></div>`;
-  h+=`<div class="tiles">
-    <div class="tile clk" data-act="trend" data-m="vendor" role="button"><span class="tg">📈</span><div class="l">總點數</div><div class="v">${fmt(c.vendor)}</div><div class="s">醫師＋專師</div></div>
-    ${brandList().map(b=>`<div class="tile clk" data-act="trend" data-m="${esc('b:'+b)}" role="button"><span class="tg">📈</span><div class="l">${esc(b)} 總點數</div><div class="v">${fmt(c.bv[b]||0)}</div><div class="s">${vsPrevHtml('b:'+b,cur)}</div></div>`).join('')}
-    ${gjs.map(rvTile).join('')}${gjTile}
-    ${(()=>{ const L=r=>Object.values(ca).filter(x=>x.role===r).reduce((s,x)=>s+Math.max(0,x.left),0), nL=L('n'), dL=L('d');   // 累積尚未確認（全部月份）
-      return `<div class="tile clk ${nL+dL?'due':'ok'}" data-act="led-cards" role="button"><span class="tg">➜</span><div class="l">${nL+dL?'還沒確認':'確認進度'}</div><div class="v">${nL+dL?fmt(nL+dL):'全部確認'}</div><div class="s">專師 ${fmt(nL)}・醫師 ${fmt(dL)}（累積）</div></div>`; })()}
-  </div>`;
+  h+=`<div class="tiles">${gjTile}</div>`;
   top.innerHTML=h; h='';   // 月份標題＋數字磚在點數卡上方，醫師／專師表在下方
-  // 醫師點數、醫師累積點數、專師點數、專師累積點數四張卡 2026-12-04 拿掉（主任）：每個人的點數與確認都在下面各廠牌的管理卡
-  h+=mgrCards(ca);   // 廠牌管理卡（每個廠牌一張）
+  // 醫師點數、醫師累積點數、專師點數、專師累積點數四張卡 2026-12-04 拿掉（主任）；
+  // 2026-12-12 主任：每個人的確認表只放「醫師管理」「專師管理」兩張（各廠牌加起來），廠牌管理卡不再各放一份
+  const MB=mgrAll(ca);
+  h+=pplCard('d',MB)+pplCard('n',MB);
+  h+=mgrCards(ca,MB);   // 廠牌管理卡（每個廠牌一張）
   el.innerHTML=h;
 }
 function renderYear(){
@@ -1685,6 +1677,8 @@ const TREND={
   cost:   {title:'原始總點數',  unit:'點', get:k=>calcMonth(k).cost, hist:histCost},
   diff:   {title:'總點數差',    unit:'點', get:k=>{ const c=calcMonth(k); return c.sales-c.cost; }, hist:k=>histSales(k)-histCost(k), est:1},
   rebate: {title:'折讓點數',    unit:'點', get:k=>{ const c=calcMonth(k); return c.cost-c.vendor; }, hist:k=>histCost(k)-histVendor(k), est:1},
+  docPts: {title:'醫師點數',    unit:'點', get:k=>people(calcMonth(k)).reduce((t,p)=>t+(p.role==='d'&&p.name?p.amt||0:0),0)},   // 醫師管理卡的磚（2026-12-12）
+  npPts:  {title:'專師點數',    unit:'點', get:k=>people(calcMonth(k)).reduce((t,p)=>t+(p.role==='n'&&p.name?p.amt||0:0),0)},   // 專師管理卡的磚
   gj:     {title:'公積點數',    unit:'點', get:k=>{ const x={}, L=brandList().map(b=>gjBal(b,k,x)).filter(Boolean); return L.length?L.reduce((a,G)=>a+G.bal,0):null; }},   // 各廠牌（有記給的點數的）累積到那個月的公積點數
   myamt:  {title:'我的點數',    unit:'點', get:k=>meOf(k).amt},
   myunits:{get title(){ return isDocView()?'我的件數':'我的主要件數'; },unit:'件', get:k=>sumVals(meOf(k).it)},
@@ -2220,6 +2214,7 @@ function cutDef(b){ let best=null;
   Object.values(state.rv||{}).forEach(x=>{ if(!x||x.del||x.b!==b) return; const d=Math.min(Number(x.to)||dimOf(x.k),dimOf(x.k)); if(!best||x.k>best.k||(x.k===best.k&&d>best.d)) best={k:x.k,d}; });
   return best; }
 const cutFor=b=>cutDef(b)||cutOfIso(today());
+const cutOf=b=>cutOfIso(mgTo[b])||cutFor(b);   // 廠牌管理卡「給到」改過用改的（只在這次開啟），沒改＝cutFor
 let _cutMemo={};   // {日期:{pk:{廠牌:點數}}}，畫面重畫、開視窗時清掉
 function cutPts(cut){
   const key=isoOfCut(cut); if(_cutMemo[key]) return _cutMemo[key];
@@ -2240,7 +2235,7 @@ function showLedAll(role,onlyB,cutIso){
   const who=role==='n'?'專師':role==='d'?'醫師':'專師、醫師';
   // 每個廠牌一塊（同確認點數視窗的排法，手機不用左右捲）：勾、算到、還沒確認、幾位
   $('dlg').innerHTML=`<h2>${who}全部確認<button class="btn mini ghost" data-act="close">關閉</button></h2>`+
-    bs.map(b=>{ const cut=(onlyB!=null&&b===onlyB&&cutOfIso(cutIso))||cutFor(b), on=onlyB==null||b===onlyB, eb=esc(b);
+    bs.map(b=>{ const cut=(onlyB!=null&&b===onlyB&&cutOfIso(cutIso))||cutOf(b), on=onlyB==null||b===onlyB, eb=esc(b);
       return `<div class="ledb${on?'':' off'}" data-lab="${eb}"><label class="lbn"><input type="checkbox" class="la-b" data-act="la-ck" data-b="${eb}"${on?' checked':''}><b>${esc(bLabel(b))}</b></label>`+
         `<label class="lbt">算到 <input type="date" class="la-to" data-act="la-to" data-b="${eb}" value="${isoOfCut(cut)}"></label>`+
         `<span class="lbl">還沒確認<b data-c="tot"></b></span><span class="lbi"><b data-c="n"></b> 位</span></div>`; }).join('')+
@@ -2280,7 +2275,7 @@ function showLed(pk,onlyB,cutIso){
   if(!bs.length) bs.push('');
   if(onlyB!=null&&hasB&&!bs.includes(onlyB)) bs.push(onlyB);
   $('dlg').innerHTML=`<h2>${esc(x.name)}<small class="mut" style="font-size:14px;font-weight:400;margin:0 2px 0 6px">${pk[0]==='n'?'專師':'醫師'}</small>・確認點數<button class="btn mini ghost" data-act="close">關閉</button></h2>`+
-    bs.map(b=>{ const cut=(onlyB!=null&&b===onlyB&&cutOfIso(cutIso))||cutOfIso(today()), on=!hasB||onlyB==null||b===onlyB, eb=esc(b);   // 算到：預設今天（2026-12-04 主任）；管理卡上自己改過「給到」才帶那天
+    bs.map(b=>{ const cut=(onlyB!=null&&b===onlyB&&cutOfIso(cutIso))||cutOfIso(mgTo[b])||cutOfIso(today()), on=!hasB||onlyB==null||b===onlyB, eb=esc(b);   // 算到：預設今天（2026-12-04 主任）；管理卡上自己改過「給到」才帶那天
       return `<div class="ledb${on?'':' off'}" data-lb="${eb}">`+
         `<label class="lbn">${hasB?`<input type="checkbox" class="led-ck" data-act="led-ck" data-b="${eb}"${on?' checked':''}>`:''}<b>${hasB?esc(bLabel(b)):'點數'}</b></label>`+
         `<label class="lbt">算到 <input type="date" class="led-to" data-act="led-to" data-b="${eb}" value="${isoOfCut(cut)}"></label>`+
@@ -2402,14 +2397,52 @@ function mgrOf(b,k,ca){
 let mgTo={};   // 廠牌管理卡「給到」改過的日期（只在這次開啟，{廠牌:'2026-12-01'}；沒改＝那個廠牌最近一次給的點數算到那天）
 let rvDraft={};   // 記一筆的輸入格內容（畫面重畫時不會不見）：{廠牌:{amt,to,at,note}}
 function rvDraftSet(t){ const d=rvDraft[t.dataset.b]||(rvDraft[t.dataset.b]={}); d[t.dataset.rv]=t.value; }
-function mgrCards(ca){
+// 這個月每個廠牌的 mgrOf，每個人多一個 cl＝到那個廠牌「給到」那天還沒確認的（累積）；醫師管理、專師管理、廠牌管理卡共用
+function mgrAll(ca){
+  const o={}; if(!cur) return o; ca=ca||cumAll();
+  mgrBrands().forEach(b=>{ const M=mgrOf(b,cur,ca), cut=cutOf(b); M.cut=cut; M.ppl.forEach(x=>{ x.cl=ca[x.pk]?cutLeft(ca[x.pk],b,cut):0; }); o[b]=M; });
+  return o;
+}
+function mgrCards(ca,MB){
   if(!cur) return '';
   const bs=mgrBrands(); if(!bs.length) return '';
-  ca=ca||cumAll();
-  return bs.map((b,i)=>mgrCard(b,i,ca)).join('');
+  ca=ca||cumAll(); MB=MB||mgrAll(ca);
+  return bs.map((b,i)=>mgrCard(b,i,ca,MB[b])).join('');
 }
-function mgrCard(b,i,ca){
-  const k=cur, M=mgrOf(b,k,ca), eb=esc(b), pv=mgrBase(b,shiftKey(k,-1)), isNow=k===todayKey();
+// ---------- 醫師管理、專師管理（2026-12-12 主任：每個人的確認表放這兩張就好，不用三個廠牌管理卡都出現）----------
+// 每個人＝各廠牌加起來：這個月、已確認、之前月份還沒確認、還沒確認（全部）、到各廠牌「給到」那天要確認；
+// 記一筆＝同一個確認視窗（各廠牌都先勾），全部確認＝只算這一種人
+function pplCard(role,MB){
+  if(!cur) return '';
+  const bs=Object.keys(MB||{}); if(!bs.length) return '';
+  const who=role==='d'?'醫師':'專師', sid='pp:'+role, P={}, F=['pts','got','pre','left','cl','ahead'], clB={};
+  bs.forEach(b=>MB[b].ppl.forEach(x=>{ if(x.role!==role) return;
+    const y=P[x.pk]||(P[x.pk]={pk:x.pk,name:x.name,now:0}); F.forEach(f=>{ y[f]=(y[f]||0)+(x[f]||0); });
+    y.now+=Math.max(0,x.pts-x.got); clB[b]=(clB[b]||0)+(x.cl||0); }));
+  const L=Object.values(P).sort((x,y)=>y.left-x.left||y.pts-x.pts||x.name.localeCompare(y.name,'zh-Hant'));
+  const T=f=>L.reduce((t,x)=>t+(x[f]||0),0), cuts=bs.map(b=>({b,c:MB[b].cut}));
+  const ct=cuts.every(z=>isoOfCut(z.c)===isoOfCut(cuts[0].c))?cutTxt(cuts[0].c):'';   // 各廠牌給到同一天才寫日期
+  const clH=ct?`到 ${ct}`:'給到那天';
+  const tiles=`<div class="tiles">
+    <div class="tile clk" data-act="trend" data-m="${role==='d'?'docPts':'npPts'}" role="button"><span class="tg">📈</span><div class="l">${who}點數</div><div class="v">${fmt(T('pts'))}</div><div class="s">${L.filter(x=>x.pts).length} 位</div></div>
+    <div class="tile ${T('left')?'due':'ok'}"><div class="l">還沒確認</div><div class="v">${T('left')?fmt(T('left')):'✓'}</div>`+
+      `<div class="s">${T('left')?[T('now')?`這個月 ${fmt(T('now'))}`:'',T('pre')?`之前月份 ${fmt(T('pre'))}`:''].filter(Boolean).join('・'):'都確認了'}</div></div>
+    <div class="tile clk ${T('cl')?'due':'ok'}" data-act="led-all" data-role="${role}" role="button"><span class="tg">➜</span><div class="l">${clH}要確認</div><div class="v">${T('cl')?fmt(T('cl')):'✓'}</div>`+
+      `<div class="s">${cuts.map(z=>`${esc(z.b)}${ct?'':` 到 ${cutTxt(z.c)}`} ${fmt(clB[z.b]||0)}`).join('・')}</div></div></div>`;
+  const pTable=L.length?(T('cl')?`<div class="row" style="margin:0 0 8px"><button class="btn mini" data-act="led-all" data-role="${role}">${who}${ct?`給到 ${ct} `:''}全部確認…</button></div>`:'')+
+    `<div class="tw"><table class="ppl"><thead><tr><th class="l">姓名</th><th>這個月</th><th>已確認</th><th>之前月份<br>還沒確認</th><th>還沒確認<br><small>全部</small></th><th>${clH}<br>要確認</th><th class="l"></th></tr></thead><tbody>`+
+    L.map(x=>`<tr><td class="l nmc"><button class="nm" data-act="detail" data-k="${esc(x.pk)}" title="看逐筆明細">${esc(x.name)}</button></td><td class="n sub" data-l="這個月">${fmt(x.pts)}</td><td class="n sub" data-l="已確認">${fmt(x.got)}</td>`+
+      `<td class="n sub" data-l="之前月份還沒確認">${fmt(x.pre)}</td><td class="n sub" data-l="還沒確認（全部）">${fmt(x.left)}</td><td class="amt"><span class="mlab">${clH}要確認 </span>${x.cl?fmt(x.cl):'<span class="okc">✓</span>'}</td>`+
+      `<td class="st"><button class="btn mini${x.cl?'':' ghost'}" data-act="led" data-k="${esc(x.pk)}">${x.cl?'記一筆':'看紀錄'}</button>${x.ahead?` <span class="tag">先確認 ${fmt(x.ahead)}</span>`:''}</td></tr>`).join('')+
+    `<tr class="tot"><td class="l nmc">合計</td><td class="n sub" data-l="這個月">${fmt(T('pts'))}</td><td class="n sub" data-l="已確認">${fmt(T('got'))}</td><td class="n sub" data-l="之前月份還沒確認">${fmt(T('pre'))}</td><td class="n sub" data-l="還沒確認（全部）">${fmt(T('left'))}</td><td class="amt">${fmt(T('cl'))}</td><td class="st"></td></tr></tbody></table></div>`
+    :`<div class="mut">這個月沒有${who}的點數</div>`;
+  return `<details class="card sec" data-sec="${sid}"${isOpen(sid)?' open':''}><summary><span>${who}管理</span>`+
+    `<span class="sum-amt">這個月 ${fmt(T('pts'))}</span>${T('left')?`<span class="tag no">還沒確認 ${fmt(T('left'))}</span>`:'<span class="tag ok">✓ 都確認了</span>'}</summary>
+    ${tiles}<h3>每個人</h3>${pTable}</details>`;
+}
+function mgrCard(b,i,ca,M){
+  const k=cur, eb=esc(b), pv=mgrBase(b,shiftKey(k,-1)), isNow=k===todayKey();
+  M=M||mgrAll(ca)[b];
   const vs=(v,p)=>v!=null&&p?`<div class="s">較上月 ${pctHtml(pctVs(v,p))}</div>`:'';
   const cnt={}; M.rows.forEach(r=>M.pids.forEach(pid=>{ if(r.it[pid]) cnt[pid]=(cnt[pid]||0)+r.it[pid]; }));
   const cntTxt=M.pids.filter(pid=>cnt[pid]).map(pid=>`${esc(prodName(pid))} ${cnt[pid]}`).join('・');
@@ -2418,29 +2451,22 @@ function mgrCard(b,i,ca){
     `<div class="s">${M.tot==null?'這個月還沒記':`算到 ${mdTxt(k,M.C)}・${M.rv.length} 筆`}</div>${M.tot!=null?vs(M.tot,pv.tot):''}`+
     `<div class="s"><button class="btn mini outline" data-act="rv-open" data-b="${eb}" style="margin-top:4px">✎ 記一筆</button></div></div>`;
   const nN=M.ppl.filter(x=>x.role==='n'&&x.pts).length, nD=M.ppl.filter(x=>x.role==='d'&&x.pts).length;
-  // 給到幾號：預設＝這個廠牌最近一次記的給的點數算到那天，可以在「每個人」上面改；每個人到那天還沒確認的（累積：之前月份＋那天以前）
-  const cut=cutOfIso(mgTo[b])||cutFor(b), cutIso=isoOfCut(cut);
-  M.ppl.forEach(x=>{ x.cl=ca[x.pk]?cutLeft(ca[x.pk],b,cut):0; });
+  // 給到幾號：預設＝這個廠牌最近一次記的給的點數算到那天，可以在數字磚下面改（醫師管理、專師管理也跟著）；每個人到那天還沒確認的（x.cl，見 mgrAll）
+  const cut=M.cut, cutIso=isoOfCut(cut);
   const clN=M.ppl.reduce((t,x)=>t+(x.role==='n'?x.cl:0),0), clD=M.ppl.reduce((t,x)=>t+(x.role==='d'?x.cl:0),0);
   const tiles=`<div class="tiles sales">${t1}</div>
     <div class="tiles"><div class="tile clk ${clN+clD?'due':'ok'}" data-act="led-all" data-role="all" data-b="${eb}" data-to="${cutIso}" role="button"><span class="tg">➜</span><div class="l">給到 ${cutTxt(cut)} 要確認</div><div class="v">${clN+clD?fmt(clN+clD):'✓'}</div><div class="s">專師 ${fmt(clN)}・醫師 ${fmt(clD)}</div></div>
       <div class="tile"><div class="l">專師點數</div><div class="v">${fmt(M.npPts)}</div><div class="s">${nN} 位${cntTxt?'　'+cntTxt:''}</div></div>
       <div class="tile"><div class="l">醫師點數</div><div class="v">${fmt(M.docPts)}</div><div class="s">${nD} 位</div></div>
-      <div class="tile clk ${M.left?'due':'ok'}" data-act="mg-ppl" data-b="${eb}" role="button"><span class="tg">➜</span><div class="l">還沒確認</div><div class="v">${M.left?fmt(M.left):'✓'}</div>`+
+      <div class="tile clk ${M.left?'due':'ok'}" data-act="led-cards" role="button"><span class="tg">➜</span><div class="l">還沒確認</div><div class="v">${M.left?fmt(M.left):'✓'}</div>`+
         `<div class="s">${M.left?[M.now?`這個月 ${fmt(M.now)}`:'',M.pre?`之前月份 ${fmt(M.pre)}`:''].filter(Boolean).join('・'):'都確認了'}</div></div>`+
-      (M.ahead?`<div class="tile clk" data-act="mg-ppl" data-b="${eb}" role="button"><span class="tg">➜</span><div class="l">先確認</div><div class="v">${fmt(M.ahead)}</div><div class="s">${M.C?`${mdTxt(k,M.C+1)} 起`:'這個月'}${eb}還沒給</div></div>`:'')+`</div>`;
+      (M.ahead?`<div class="tile clk" data-act="led-cards" role="button"><span class="tg">➜</span><div class="l">先確認</div><div class="v">${fmt(M.ahead)}</div><div class="s">${M.C?`${mdTxt(k,M.C+1)} 起`:'這個月'}${eb}還沒給</div></div>`:'')+`</div>`;
   // ---- 給的點數紀錄＋記一筆 ----
   const recs=rvRecsHtml(M), addRow=rvAddHtml(b,i,M);
-  // ---- 每個人（這個廠牌）----
+  // ---- 給到幾號（改了醫師管理、專師管理的「要確認」也跟著）＋這個廠牌全部確認；每個人的表 2026-12-12 起只在醫師管理、專師管理 ----
   const ct=cutTxt(cut);
-  const pTable=M.ppl.length?`<div class="row" style="margin:0 0 8px"><label class="payto">給到 <input type="date" data-act="mg-to" data-b="${eb}" value="${cutIso}"></label>`+
-      `${clN+clD?`<button class="btn mini" data-act="led-all" data-role="all" data-b="${eb}" data-to="${cutIso}">給到 ${ct} 全部確認…</button>`:''}</div>`+
-    `<div class="tw"><table class="ppl"><thead><tr><th class="l">姓名</th><th>這個月</th><th>已確認</th><th>之前月份<br>還沒確認</th><th>還沒確認<br><small>全部</small></th><th>到 ${ct}<br>要確認</th><th class="l"></th></tr></thead><tbody>`+
-    M.ppl.map(x=>`<tr><td class="l nmc"><button class="nm" data-act="detail" data-k="${esc(x.pk)}" title="看逐筆明細">${esc(x.name)}</button> <small class="mut">${x.role==='n'?'專師':'醫師'}</small></td><td class="n sub" data-l="這個月">${fmt(x.pts)}</td><td class="n sub" data-l="已確認">${fmt(x.got)}</td>`+
-      `<td class="n sub" data-l="之前月份還沒確認">${fmt(x.pre)}</td><td class="n sub" data-l="還沒確認（全部）">${fmt(x.left)}</td><td class="amt"><span class="mlab">到 ${ct} 要確認 </span>${x.cl?fmt(x.cl):'<span class="okc">✓</span>'}</td>`+
-      `<td class="st"><button class="btn mini${x.cl?'':' ghost'}" data-act="led" data-k="${esc(x.pk)}" data-b="${eb}"${mgTo[b]?` data-to="${cutIso}"`:''}>${x.cl?'記一筆':'看紀錄'}</button>${x.ahead?` <span class="tag">先確認 ${fmt(x.ahead)}</span>`:''}</td></tr>`).join('')+
-    `<tr class="tot"><td class="l nmc">合計</td><td class="n sub" data-l="這個月">${fmt(M.npPts+M.docPts)}</td><td class="n sub" data-l="已確認">${fmt(M.ppl.reduce((t,x)=>t+x.got,0))}</td><td class="n sub" data-l="之前月份還沒確認">${fmt(M.pre)}</td><td class="n sub" data-l="還沒確認（全部）">${fmt(M.left)}</td><td class="amt">${fmt(clN+clD)}</td><td class="st"></td></tr></tbody></table></div>`
-    :`<div class="mut">這個月還沒有${eb}的品項</div>`;
+  const toRow=M.ppl.length?`<div class="row" style="margin:8px 0 0"><label class="payto">給到 <input type="date" data-act="mg-to" data-b="${eb}" value="${cutIso}"></label>`+
+      `${clN+clD?`<button class="btn mini" data-act="led-all" data-role="all" data-b="${eb}" data-to="${cutIso}">給到 ${ct} 全部確認…</button>`:''}</div>`:'';
   // ---- 明細（這個廠牌的品項）----
   const rowsH=`<div class="tw"><table><thead><tr><th>序</th><th class="l">日期</th><th class="l">品項 × 數量</th><th class="l">專師</th><th class="l">醫師</th></tr></thead><tbody>`+
     (M.rows.map(r=>{ const d=rowDay(r), late=!M.C||(d&&d>M.C), ov=capOver(r,monthCfg(k),k), on=ov?M.pids.reduce((t,pid)=>t+(ov[pid]||0),0):0;
@@ -2458,9 +2484,8 @@ function mgrCard(b,i,ca){
   const sid='mg:'+b;
   return `<details class="card sec" data-sec="${esc(sid)}"${isOpen(sid)?' open':''}><summary><span>${eb} 管理</span>`+
     `<span class="sum-amt">${M.tot!=null?`給的 ${fmt(M.tot)}`:'這個月還沒記給的點數'}</span>${M.left?`<span class="tag no">還沒確認 ${fmt(M.left)}</span>`:'<span class="tag ok">✓ 都確認了</span>'}</summary>
-    ${tiles}${xsCardHtml(b,i,k)}
+    ${tiles}${toRow}${xsCardHtml(b,i,k)}
     <h3>${eb}給的點數</h3>${recs}${addRow}
-    <h3 id="mg-ppl-${i}">每個人</h3>${pTable}
     ${sub('mgr-rows:'+b,'明細',`${M.rows.length} 筆`,rowsH)}
     ${yH?sub('mgr-year:'+b,'各月合計',`${ks.length} 個月`,yH):''}</details>`;
 }
@@ -3452,10 +3477,10 @@ function act(a,t,ev){
   else if(a==='big-save'){ const v=Math.max(0,Math.round(Number(($('big-min')||{}).value)||0));
     if(!v){ alert('請輸入門檻點數。'); return; }
     state.cfg.big=Object.assign({},state.cfg.big,{min:v,t:Date.now()}); saveState(); document.activeElement&&document.activeElement.blur(); renderAll(); }
-  else if(a==='rv-open'||a==='mg-ppl'){   // 廠牌管理卡：打開卡片、捲到記一筆／每個人
+  else if(a==='rv-open'){   // 廠牌管理卡：打開卡片、捲到記一筆
     const b=t.dataset.b, i=mgrBrands().indexOf(b); ui['mg:'+b]=true; renderMonth();
-    const el=$(a==='rv-open'?'rv-row-'+i:'mg-ppl-'+i); if(el) el.scrollIntoView({behavior:'smooth',block:'center'});
-    if(a==='rv-open'){ const inp=$('rv-amt-'+i); if(inp) inp.focus({preventScroll:true}); } }
+    const el=$('rv-row-'+i); if(el) el.scrollIntoView({behavior:'smooth',block:'center'});
+    const inp=$('rv-amt-'+i); if(inp) inp.focus({preventScroll:true}); }
   else if(a==='rv-add') rvAdd(t.dataset.b,t.dataset.i);
   else if(a==='xs-save') xsSave(t.dataset.b,t.dataset.i);
   else if(a==='rv-dlg') showRv(t.dataset.b);
@@ -3469,7 +3494,7 @@ function act(a,t,ev){
   else if(a==='la-ck'){ const r=t.closest('[data-lab]'); if(r) r.classList.toggle('off',!t.checked); }
   else if(a==='mg-to'){ if(cutOfIso(t.value)) mgTo[t.dataset.b]=t.value; else delete mgTo[t.dataset.b]; renderMonth(); }
   else if(a==='led-all-save') ledAllSave(t.dataset.role);
-  else if(a==='led-cards'){ mgrBrands().forEach(b=>{ ui['mg:'+b]=true; }); renderMonth(); const d=document.querySelector('details[data-sec^="mg:"]'); if(d) d.scrollIntoView({behavior:'smooth'}); }   // 還沒確認磚：打開各廠牌管理卡
+  else if(a==='led-cards'){ ui['pp:d']=ui['pp:n']=true; renderMonth(); const d=document.querySelector('details[data-sec^="pp:"]'); if(d) d.scrollIntoView({behavior:'smooth'}); }   // 廠牌管理卡的還沒確認／先確認磚：打開醫師管理、專師管理
   else if(a==='led-add') ledAdd(k);
   else if(a==='led-del') ledDel(k,t.dataset.id);
   else if(a==='view-new') newView(t.dataset.n);
