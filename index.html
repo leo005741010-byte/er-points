@@ -378,12 +378,18 @@ const PRODUCTS=[
 // 各品項屬於哪個廠牌：主任在「每件點數」表自己選（cfg.brand={m:{品項:廠牌},t}，跟著加密同步，所以廠牌名稱不會出現在網頁檔裡）。
 // 選了之後主畫面多一塊「該廠牌 總點數」，點開「總點數」也會分廠牌
 const brandOf=pid=>((state.cfg.brand&&state.cfg.brand.m)||{})[pid]||'';
-// 廠牌順序照每件點數表的品項順序；拆成自己一組的品項（cfg.brand.sp，例：平癒速）排在最後
-function brandList(){ const out=[], late=[], sp=(state.cfg.brand&&state.cfg.brand.sp)||[];
-  productList().forEach(p=>{ const b=brandOf(p.id); if(!b||out.includes(b)||late.includes(b)) return; (sp.includes(p.id)&&b===p.name?late:out).push(b); });
+// 原本的廠牌順序：照品項原本的順序；拆成自己一組的品項（cfg.brand.sp）排在最後（顏色照這個，改順序顏色不變）
+function brandListRaw(){ const out=[], late=[], sp=(state.cfg.brand&&state.cfg.brand.sp)||[];
+  rawProducts().forEach(p=>{ const b=brandOf(p.id); if(!b||out.includes(b)||late.includes(b)) return; (sp.includes(p.id)&&b===p.name?late:out).push(b); });
   return out.concat(late.filter(b=>!out.includes(b))); }
+// 廠牌順序（2026-12-13 主任：所有地方都照主任排的順序）：cfg.bOrd={o:[廠牌…],t}，跟著加密同步（廠牌名稱不會出現在網頁檔裡），
+// 在「其他設定 → 廠牌順序」改；沒排過的廠牌接在後面照原本的順序。品項（productList）也照廠牌順序排
+const bOrd=()=>(state.cfg.bOrd&&Array.isArray(state.cfg.bOrd.o))?state.cfg.bOrd.o:[];
+function brandList(){ const L=brandListRaw(), o=bOrd(); if(!o.length) return L;
+  const r=(b,i)=>{ const k=o.indexOf(b); return k<0?1000+i:k; };
+  return L.map((b,i)=>({b,r:r(b,i)})).sort((x,y)=>x.r-y.r).map(x=>x.b); }
 const BRAND_COLOR=['#1a4a7a','#c0504d','#2e9e6b','#ed7d31','#8e6bb5','#c9a34a'];
-const brandColor=b=>{ const i=brandList().indexOf(b); return i<0?'#b8c2cc':BRAND_COLOR[i%BRAND_COLOR.length]; };
+const brandColor=b=>{ const i=brandListRaw().indexOf(b); return i<0?'#b8c2cc':BRAND_COLOR[i%BRAND_COLOR.length]; };
 let brandNew={};   // 每件點數表裡正在輸入新廠牌名稱的品項（只在記憶體）
 // 每一件的點數怎麼分：doc 醫師、promo 主要、pool 放進專師平分池、fund 科部（不屬於個人）；
 // price＝每件的品項點數，只用來算「品項總點數」；cost＝每件的原始點數，只用來算「原始總點數」「總點數差」與「折讓點數」。兩個都不影響每個人的點數
@@ -459,10 +465,18 @@ function pruneExtra(D){
   Object.values(D.months||{}).forEach(m=>((m&&m.rows)||[]).forEach(r=>Object.keys((r&&r.it)||{}).forEach(pid=>used[pid]=1)));
   Object.keys(D.extra||{}).forEach(l=>{ if(!used['x:'+l]||PRODUCTS.some(p=>p.name===l||p.re.test(l))) delete D.extra[l]; });
 }
-function productList(){
+function rawProducts(){
   return PRODUCTS.map(p=>({id:p.id,name:p.name}))
     .concat(Object.keys(state.data.extra).map(l=>({id:'x:'+l,name:l})));
 }
+// 畫面上的品項順序：照廠牌順序（主任排過才排），同一個廠牌照原本的順序；沒選廠牌的放最後
+function productList(){
+  const L=rawProducts(); if(!bOrd().length) return L;
+  const bl=brandList(), r=p=>{ const i=bl.indexOf(brandOf(p.id)); return i<0?999:i; };
+  return L.map((p,i)=>({p,i})).sort((x,y)=>r(x.p)-r(y.p)||x.i-y.i).map(x=>x.p);
+}
+// 一串品項代碼照畫面上的品項順序排（每一筆紀錄的品項、庫存）
+const pidSort=pids=>{ const L=productList().map(p=>p.id), r=pid=>{ const i=L.indexOf(pid); return i<0?999:i; }; return pids.slice().sort((a,b)=>r(a)-r(b)); };
 const prodName=pid=>{ const p=PRODUCTS.find(p=>p.id===pid); return p?p.name:String(pid).replace(/^x:/,''); };
 function liveRates(){
   const o={};
@@ -994,7 +1008,7 @@ function invSummary(){
 function invRes(e){
   if(!e||e.type!=='盤點') return '';
   if(!INV_PIDS.some(pid=>e.q[pid]!=null)) return '沒有填數量';
-  const ds=INV_PIDS.filter(pid=>e.df[pid]!=null);
+  const ds=pidSort(INV_PIDS).filter(pid=>e.df[pid]!=null);
   if(!ds.length) return '首次盤點';
   const bad=ds.filter(pid=>e.df[pid]).map(pid=>`${prodName(pid)}${e.df[pid]<0?'少':'多'}${fmt(Math.abs(e.df[pid]))}`);
   return bad.length?'✗ '+bad.join('、'):'✓ 相符';
@@ -1009,11 +1023,11 @@ function renderInv(){
   const {inv,lastCnt,per}=s, now=inv.now||{};
   const tag=!lastCnt?'':invBad(lastCnt)?'<span class="tag no">✗ 盤點不符</span>':invRes(lastCnt)==='✓ 相符'?'<span class="tag ok">✓ 盤點相符</span>':'';
   const cell=v=>v==null?'<span class="mut">—</span>':`<span${v<0?' style="color:var(--bad);font-weight:700"':''}>${fmt(v)}</span>`;
-  const rows=INV_PIDS.filter(pid=>!INV_HIDE.includes(pid)).map(pid=>{ const p=per[pid], n=p?now[pid]:null, used=n==null?null:p.cnt+p.add-n;
+  const rows=pidSort(INV_PIDS).filter(pid=>!INV_HIDE.includes(pid)).map(pid=>{ const p=per[pid], n=p?now[pid]:null, used=n==null?null:p.cnt+p.add-n;
     return `<tr><td class="l"><b>${esc(prodName(pid))}</b></td><td class="n" style="font-size:16px">${cell(n)}</td>`+
       `<td class="n">${p?`${cell(p.cnt)}<small class="mut"> ${esc(p.d)}</small>`:cell(null)}</td><td class="n">${cell(p?p.add:null)}</td><td class="n">${cell(used)}</td></tr>`; }).join('');
   const list=inv.ev.map((e,i)=>({e,i})).reverse();
-  const resTxt=e=>e.type==='補貨'?INV_PIDS.filter(pid=>e.q[pid]).map(pid=>`${esc(prodName(pid))} ＋${e.q[pid]}`).join('、')||'—'
+  const resTxt=e=>e.type==='補貨'?pidSort(INV_PIDS).filter(pid=>e.q[pid]).map(pid=>`${esc(prodName(pid))} ＋${e.q[pid]}`).join('、')||'—'
     :`<span style="${invBad(e)?'color:var(--bad);font-weight:700':/^✓/.test(invRes(e))?'color:var(--ok)':''}">${esc(invRes(e))}</span>`;
   el.innerHTML=`<details class="card sec" data-sec="inv"${isOpen('inv')?' open':''}><summary><span>庫存</span>`+
     `<span class="sum-amt">${lastCnt?`上次盤點 ${esc(lastCnt.d)}`:'還沒有盤點'}</span>${tag}</summary>
@@ -1027,7 +1041,7 @@ function renderInv(){
 function showInvEv(i){
   const inv=state.data.inv, e=inv&&inv.ev[+i]; if(!e) return;
   const pc=e.type==='盤點';
-  const tr=INV_PIDS.map(pid=>{ const q=e.q[pid]||0, df=e.df[pid], st=e.st[pid];
+  const tr=pidSort(INV_PIDS).map(pid=>{ const q=e.q[pid]||0, df=e.df[pid], st=e.st[pid];
     if(pc&&e.q[pid]==null) return '';   // 這次沒盤這一項
     if(pc){ const exp=df==null?null:q-df;
       return `<tr><td class="l">${esc(prodName(pid))}</td><td class="n">${fmt(q)}</td><td class="n">${exp==null?'—':fmt(exp)}</td>`+
@@ -1070,6 +1084,9 @@ function applyPatches(){
     Object.keys(bsp).forEach(b=>{ c.bShare.m[b]=(bsp[b]||[]).map(normName).filter(Boolean); });
     c.bShareV=bv; ch=true;
   }
+  // COMMISSION_BRAND_ORDER：[廠牌…]——所有地方的廠牌順序（之後在其他設定 → 廠牌順序改）
+  const ov=window.COMMISSION_BRAND_ORDER_VERSION, bo=window.COMMISSION_BRAND_ORDER;
+  if(ov&&Array.isArray(bo)&&c.bOrdV!==ov){ c.bOrd={o:bo.map(String).filter(Boolean),t:now}; c.bOrdV=ov; ch=true; }
   const rv=window.COMMISSION_RATE_PATCH_VERSION, rp=window.COMMISSION_RATE_PATCH;
   if(rv&&rp&&c.ratePatchV!==rv){
     const put=o=>Object.keys(rp).forEach(pid=>{ const u=o[pid]||(o[pid]={}); Object.keys(rp[pid]).forEach(f=>{ if(FIELDS.includes(f)) u[f]=Math.max(0,Number(rp[pid][f])||0); }); });
@@ -1556,6 +1573,7 @@ function renderCfg(){
     <h3 id="sync-h">雲端同步（手機、電腦共用同一份設定與確認註記）</h3>${syncHtml()}
     <h3>個人查看連結（專師只看得到自己的點數）</h3>${viewsHtml()}
     <h3>單筆通知</h3>${bigCfgHtml()}
+    <h3>廠牌順序</h3>${bOrdHtml()}
     <h3>試算表</h3>
     <div class="row"><input type="url" id="cfg-url" style="flex:1;min-width:260px" placeholder="https://docs.google.com/spreadsheets/d/…" value="${esc(sheetUrl())}"><button class="btn mini outline" data-act="url-save">儲存並更新</button>
       <label class="btn mini outline">⬆ 上傳下載的 xlsx<input type="file" accept=".xlsx" style="display:none" data-act="upload"></label></div>
@@ -1853,7 +1871,7 @@ function showToday(){
   $('dlg').innerHTML=`<h2>今日明細（${y}年${m}月${day}日）<button class="btn mini ghost" data-act="close">關閉</button></h2>
     <div class="hint">今天新增 ${t.rows.length} 筆、${t.units} 件，品項總點數 ${fmt(t.sales)} 點。</div>
     <div class="tw"><table><thead><tr><th>序</th><th class="l">品項 × 數量</th><th class="l">醫師</th><th class="l">主要</th><th>品項點數</th></tr></thead><tbody>`+
-    (t.rows.map((r,i)=>`<tr><td class="n">${esc(r.n)}</td><td class="l" style="white-space:normal">${Object.keys(r.it).map(pid=>`${esc(prodName(pid))} × ${r.it[pid]}`).join('、')}</td>`+
+    (t.rows.map((r,i)=>`<tr><td class="n">${esc(r.n)}</td><td class="l" style="white-space:normal">${pidSort(Object.keys(r.it)).map(pid=>`${esc(prodName(pid))} × ${r.it[pid]}`).join('、')}</td>`+
       `<td class="l">${esc(r.doc)||'<span style="color:var(--bad)">未填</span>'}</td><td class="l">${esc(r.np)||'<span style="color:var(--bad)">未填</span>'}</td><td class="n">${fmt(t.each[i])}</td></tr>`).join('')||
      '<tr><td class="l mut" colspan="5">今天還沒有新增的紀錄</td></tr>')+
     (t.rows.length?`<tr class="tot"><td class="l" colspan="4">合計</td><td class="amt">${fmt(t.sales)}</td></tr>`:'')+'</tbody></table></div>';
@@ -1863,7 +1881,7 @@ function showToday(){
 function showTodayMine(){
   if(!viewInfo) return;
   const doc=isDocView(), me=todayMine(viewInfo.name), t=me.t, [y,m]=t.key.split('-').map(Number), day=t.md.split('/')[1];
-  const its=r=>Object.keys(r.it).map(pid=>`${esc(prodName(pid))} × ${r.it[pid]}`).join('、');
+  const its=r=>pidSort(Object.keys(r.it)).map(pid=>`${esc(prodName(pid))} × ${r.it[pid]}`).join('、');
   $('dlg').innerHTML=`<h2>今日明細（${y}年${m}月${day}日）<button class="btn mini ghost" data-act="close">關閉</button></h2>
     <div class="hint">今天增加 ${fmt(me.total)} 點${doc?`（${me.rows.length} 筆）`:`＝主要 ${fmt(me.promo)} 點＋平分 ${fmt(me.share)} 點`}。</div>
     <div class="tw"><table><thead><tr><th>序</th><th class="l">品項 × 數量</th><th class="l">${doc?'主要':'醫師'}</th><th>${doc?'點數':'主要點數'}</th></tr></thead><tbody>`+
@@ -1884,7 +1902,7 @@ function showDetail(pk){
     <div class="hint">${rows.length} 筆，${role==='d'?`點數合計 ${fmt(p.amt)}`:`主要點數 ${fmt(p.promo)}＋平分 ${fmt(p.share)}＝${fmt(p.amt)}`}`+
       `${brandList().length&&p.bb&&p.amt?`（${bbText(p.bb)}）`:''}。</div>
     <div class="tw"><table><thead><tr><th>序</th><th class="l">日期</th><th class="l">品項 × 數量</th><th class="l">${role==='d'?'主要專師':'醫師'}</th><th>${role==='d'?'點數':'主要點數'}</th></tr></thead><tbody>`+
-    (rows.map(r=>`<tr><td class="n">${esc(r.n)}</td><td class="l">${esc(r.d)}</td><td class="l">${Object.keys(r.it).map(pid=>`${esc(prodName(pid))} × ${r.it[pid]}`).join('、')}</td><td class="l">${esc(role==='d'?r.np:r.doc)||'<span style="color:var(--bad)">未填</span>'}</td><td class="n">${fmt(each(r))}${ovTxt(r)}</td></tr>`).join('')||
+    (rows.map(r=>`<tr><td class="n">${esc(r.n)}</td><td class="l">${esc(r.d)}</td><td class="l">${pidSort(Object.keys(r.it)).map(pid=>`${esc(prodName(pid))} × ${r.it[pid]}`).join('、')}</td><td class="l">${esc(role==='d'?r.np:r.doc)||'<span style="color:var(--bad)">未填</span>'}</td><td class="n">${fmt(each(r))}${ovTxt(r)}</td></tr>`).join('')||
      '<tr><td class="l mut" colspan="5">沒有本人為主要的紀錄（只有平分）</td></tr>')+'</tbody></table></div>';
   $('mask').classList.add('on');
 }
@@ -2570,6 +2588,15 @@ function mgrCfgHtml(){
   return `<div class="chips">${bs.map(b=>mgrOn(b)?`<span class="chip">✓ ${esc(b)}<button title="拿掉" data-act="mgr-off" data-b="${esc(b)}">×</button></span>`
     :`<button class="chip add" data-act="mgr-on" data-b="${esc(b)}">＋ ${esc(b)}</button>`).join('')}</div>`;
 }
+// 「其他設定 → 廠牌順序」：按 ↑ 往前移一位（所有地方的廠牌、品項順序都跟著，見 brandList）
+function bOrdHtml(){
+  const bs=brandList(); if(bs.length<2) return '<div class="mut">每件點數表還沒選廠牌。</div>';
+  return `<div class="chips">${bs.map((b,i)=>`<span class="chip">${i+1}. ${esc(b)}${i?`<button title="往前" data-act="bord-up" data-b="${esc(b)}">↑</button>`:''}</span>`).join('')}</div>`;
+}
+function bOrdUp(b){
+  const L=brandList(), i=L.indexOf(b); if(i<1) return;
+  [L[i-1],L[i]]=[L[i],L[i-1]]; state.cfg.bOrd={o:L,t:Date.now()}; saveState(); renderAll();
+}
 function setMgr(b,on){
   if(!confirm(on?`「${b}」加一張管理卡（記${b}給的點數、算公積點數）？`:`拿掉「${b}」的管理卡？\n（已經記的${b}給的點數會留著，之後再加回來就看得到）`)) return;
   const m=Object.assign({},(state.cfg.mgr&&state.cfg.mgr.m)||{}); if(on) m[b]=1; else delete m[b];
@@ -2769,6 +2796,7 @@ function mergeRemote(rm){
   if(rc.big&&(rc.big.t||0)>((c.big&&c.big.t)||0)){ c.big={on:!!rc.big.on,min:Number(rc.big.min)||0,t:rc.big.t}; ch=true; }   // 單筆通知的設定：整份看修改時間
   if(rc.brand&&rc.brand.m&&(rc.brand.t||0)>((c.brand&&c.brand.t)||0)){ c.brand=Object.assign({},rc.brand,{m:Object.assign({},rc.brand.m)}); ch=true; }   // 各品項的廠牌：整份看修改時間（sp＝已經拆成自己一組的品項，見 applySplit）
   if(rc.mgr&&rc.mgr.m&&(rc.mgr.t||0)>((c.mgr&&c.mgr.t)||0)){ c.mgr={m:Object.assign({},rc.mgr.m),t:rc.mgr.t}; ch=true; }   // 哪些廠牌有管理卡
+  if(rc.bOrd&&Array.isArray(rc.bOrd.o)&&(rc.bOrd.t||0)>((c.bOrd&&c.bOrd.t)||0)){ c.bOrd={o:rc.bOrd.o.slice(),t:rc.bOrd.t}; ch=true; }   // 廠牌順序：整份看修改時間
   state.rv=state.rv||{};
   Object.keys(rm.rv||{}).forEach(id=>{ const a=rm.rv[id], b=state.rv[id]; if(a&&(!b||(a.t||0)>(b.t||0))){ state.rv[id]=a; ch=true; } });   // 廠牌給的點數：逐筆看修改時間
   if(rc.bShare&&rc.bShare.m&&(rc.bShare.t||0)>((c.bShare&&c.bShare.t)||0)){ c.bShare={m:clone(rc.bShare.m),t:rc.bShare.t}; ch=true; }   // 各廠牌自己的平分名單
@@ -3185,7 +3213,7 @@ function viewBlob(key){
       if(Object.keys(m).length) months[k]=m; });
     const led=Object.keys(state.led||{}).map(id=>state.led[id]).filter(r=>r&&!r.del&&r.pk==='d|'+name).map(r=>Object.assign({amt:Number(r.amt)||0,at:r.at||'',note:r.note||''},r.b?{b:cleanB(r.b)}:{}));   // b＝各廠牌確認多少
     const db={v:1,role:'d',name,url:sheetUrl(),rates:docRates(live.products),sets,months,led,big:bigBlob()};
-    if(Object.keys(brand).length){ db.brand=brand; if(bsp.length) db.bsp=bsp; }
+    if(Object.keys(brand).length){ db.brand=brand; if(bsp.length) db.bsp=bsp; if(bOrd().length) db.bo=bOrd().slice(); }
     return db;
   }
   const live=cfgFor(''), months={}, sets={};
@@ -3211,7 +3239,7 @@ function viewBlob(key){
   const xs={}; Object.keys(state.cfg.xs||{}).forEach(k=>{ const e=state.cfg.xs[k]; if(!e||e.del) return;
     const X=xsFor(k,monthCfg(k)); xs[k]=X?{amt:X.amt,n:X.to.length,in:X.to.includes(name),d:X.d}:{amt:0}; });
   if(Object.keys(xs).length) b.xs=xs;
-  if(Object.keys(brand).length){ b.brand=brand; if(bsp.length) b.bsp=bsp; }
+  if(Object.keys(brand).length){ b.brand=brand; if(bsp.length) b.bsp=bsp; if(bOrd().length) b.bo=bOrd().slice(); }
   if(liveCap()) b.cap=capV(liveCap());
   return b;
 }
@@ -3294,6 +3322,7 @@ function applyView(b){
   const vgFull=v=>{ if(!v||!v.pg||doc) return null; const groups={}; Object.keys(v.groups||{}).forEach(g=>{ groups[g]=pool(v.groups[g].n,v.groups[g].in); }); return {pg:v.pg,groups}; };
   state.cfg.rates=full(b.rates); state.cfg.sharers=pool(b.n,b.inPool); state.cfg.url=b.url||''; state.cfg.vg=vgFull(b.vg);
   state.cfg.brand={m:Object.assign({},b.brand||{}),sp:Array.isArray(b.bsp)?b.bsp.slice():[],t:0};
+  state.cfg.bOrd=Array.isArray(b.bo)?{o:b.bo.slice(),t:0}:null;   // 主任排的廠牌順序
   state.cfg.cap=b.cap?Object.assign({},b.cap,{t:0}):null;   // 每一筆主要上限
   state.cfg.big=b.big?{on:!!b.big.on,min:Number(b.big.min)||0,p:b.big.p||{}}:{on:false,min:0,p:{}};   // 主任那邊還是舊版放的內容就沒有這一段：先不通知
   state.cfg.rateSets={}; Object.keys(b.sets||{}).forEach(k=>{ state.cfg.rateSets[k]={r:full(b.sets[k]),t:0}; });
@@ -3416,7 +3445,7 @@ function renderMe(ks){
   const each=r=>rowVal(r,c,ratesFor(cur),f);   // 專師：算進每一筆上限
   el.innerHTML=`<details class="card sec" data-sec="me-rows"${isOpen('me-rows')?' open':''}><summary><span>${doc?'這個月的明細':'這個月的主要明細'}</span><span class="sum-amt">${rows.length} 筆</span></summary>
       <div class="tw"><table><thead><tr><th>序</th><th class="l">日期</th><th class="l">品項 × 數量</th><th class="l">${doc?'主要':'醫師'}</th><th>${doc?'點數':'主要點數'}</th></tr></thead><tbody>`+
-      (rows.map(r=>`<tr><td class="n">${esc(r.n)}</td><td class="l">${esc(r.d)}</td><td class="l" style="white-space:normal">${Object.keys(r.it).map(pid=>`${esc(prodName(pid))} × ${r.it[pid]}`).join('、')}</td><td class="l">${esc(doc?r.np:r.doc)}</td><td class="n">${fmt(each(r))}</td></tr>`).join('')||
+      (rows.map(r=>`<tr><td class="n">${esc(r.n)}</td><td class="l">${esc(r.d)}</td><td class="l" style="white-space:normal">${pidSort(Object.keys(r.it)).map(pid=>`${esc(prodName(pid))} × ${r.it[pid]}`).join('、')}</td><td class="l">${esc(doc?r.np:r.doc)}</td><td class="n">${fmt(each(r))}</td></tr>`).join('')||
        `<tr><td class="l mut" colspan="5">${doc?'這個月還沒有你的紀錄':'這個月還沒有你為主要的紀錄'}</td></tr>`)+`</tbody></table></div></details>
     <details class="card sec" data-sec="me-all"${isOpen('me-all')?' open':''}><summary><span>各月合計</span><span class="sum-amt">${all.length} 個月</span></summary>
       <div class="tw"><table><thead><tr><th class="l">月份</th><th>件數</th>${doc?'<th>點數</th><th>品項總點數</th><th>上班時數</th><th>每小時</th>':'<th>主要</th><th>平分</th><th>合計</th>'}</tr></thead><tbody>`+
@@ -3491,6 +3520,7 @@ function act(a,t,ev){
   else if(a==='rv-dlg') showRv(t.dataset.b);
   else if(a==='rv-del') rvDel(t.dataset.id);
   else if(a==='mgr-on'||a==='mgr-off') setMgr(t.dataset.b,a==='mgr-on');
+  else if(a==='bord-up') bOrdUp(t.dataset.b);
   else if(a==='led') showLed(k,t.dataset.b,t.dataset.to);
   else if(a==='led-all') showLedAll(t.dataset.role,t.dataset.b,t.dataset.to);
   else if(a==='led-to') ledRow(t.dataset.b,true);
