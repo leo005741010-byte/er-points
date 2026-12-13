@@ -327,7 +327,7 @@ if(location.protocol==='file:'||/^(localhost|127\.0\.0\.1)$/.test(location.hostn
 // 只下載 序／日期／品項數量／專師／醫師 欄，其他欄位不下載、不儲存。
 // ============================================================
 const LS='erCommission_v1';
-const APP_VER='2026.12.13f';
+const APP_VER='2026.12.13g';
 const PUBLIC_URL='https://leo005741010-byte.github.io/er-points/';   // 本機檔（file://）產生連結時用
 // ---- 個人查看模式 ----
 // 專師用的入口是 me.html（它載入這同一份程式、但先設 window.VIEW_ONLY）：只顯示本人的點數，
@@ -3348,8 +3348,8 @@ function renderMe(ks){
   const stOf={}; all.forEach(({k,p})=>{ stOf[k]=!p.amt&&!p.rec?'empty':p.rec&&p.rec.amt>=p.amt?'done':p.rec?'part':'none'; });
   renderMonthBar(ks,()=>'','');   // 醫師、專師都是累積確認，不逐月確認，月份上不標狀態
   const {c,p}=all.find(x=>x.k===cur), pids=monthPids(c).filter(pid=>p.it[pid]), rows=c.rows.filter(r=>(doc?r.doc:r.np)===name);
-  const hrs=doc?docHours(name,cur):null, rate=perHour(p.sales||0,hrs), cum=cumOf(pk), noP=viewInfo.noPrice;
-  const hrTxt=hrs==null?'還沒讀到班表':`上班 ${hrs} 小時${cur===todayKey()?'（算到今天）':''}`;
+  // 醫師頁的品項總點數、每小時品項總點數 2026-12-13 主任說不用（磚與各月合計的兩欄都拿掉）；上班時數仍列在各月合計
+  const cum=cumOf(pk), noP=viewInfo.noPrice;
   // 點數說明：這個月適用的各品項每件點數（專師：主要＝負責那一件的人拿的、平分＝每件另外給全體平分名單均分的；醫師：就是醫師那一欄）
   const N=c.cfg.sharers.length, f=doc?'doc':'promo';
   // 專師：點數分廠牌（和主任頁專師點數表的廠牌欄同一個算法）。bl＝要列的廠牌；''＝還沒選廠牌的品項，有點數才列
@@ -3387,13 +3387,7 @@ function renderMe(ks){
     </div>
     ${bl.length?`<div class="tiles">${bl.map(b=>(b?`<div class="tile clk" data-act="trend" data-m="${esc('myb:'+b)}" role="button"><span class="tg">📈</span>`:'<div class="tile">')+
       `<div class="l">${esc(bName(b))}點數</div><div class="v">${fmt(bb[b]||0)}</div>${b?`<div class="s">${vsPrevHtml('myb:'+b,cur)}</div>`:''}<div class="s">${doc?`${bUnits(b)} 件`:nei&&xsOn(b)?`一個月固定 ${fmt(X.amt)}${X.each<X.amt?`・目前 ${fmt(X.each)}`:''}`:`主要 ${fmt(bPromo(b))}＋平分 ${fmt(bSh(b))}`}</div></div>`).join('')}</div>`:''}
-    ${doc?`<div class="tiles">
-      ${noP?`<div class="tile"><div class="l">品項總點數</div><div class="v">—</div><div class="s">等主任的 App 更新後就會顯示</div></div>
-      <div class="tile"><div class="l">每小時品項總點數</div><div class="v">—</div><div class="s">${hrTxt}</div></div>`
-      :`<div class="tile clk" data-act="trend" data-m="mysales" role="button"><span class="tg">📈</span><div class="l">品項總點數</div><div class="v">${fmt(p.sales||0)}</div><div class="s">${vsPrevHtml('mysales',cur)}</div></div>
-      <div class="tile clk" data-act="trend" data-m="myrate" role="button"><span class="tg">📈</span><div class="l">每小時品項總點數</div><div class="v">${rate==null?'—':fmt(rate)}</div>
-        <div class="s">${hrs?vsPrevHtml('myrate',cur):''}</div><div class="s">${hrTxt}</div></div>`}</div>`
-    :`<div class="tiles">
+    ${doc?'':`<div class="tiles">
       ${noP?`<div class="tile"><div class="l">品項總點數</div><div class="v">—</div><div class="s">等主任的 App 更新後就會顯示</div></div>`
       :`<div class="tile clk" data-act="trend" data-m="sales" role="button"><span class="tg">📈</span><div class="l">品項總點數</div><div class="v">${fmt(c.sales)}</div>
         <div class="s">${vsPrevHtml('sales',cur)}</div>${projHtml('sales',cur)?`<div class="s">${projHtml('sales',cur)}</div>`:''}</div>`}
@@ -3423,16 +3417,16 @@ function renderMe(ks){
       (rows.map(r=>`<tr><td class="n">${esc(r.n)}</td><td class="l">${esc(r.d)}</td><td class="l" style="white-space:normal">${pidSort(Object.keys(r.it)).map(pid=>`${esc(prodName(pid))} × ${r.it[pid]}`).join('、')}</td><td class="l">${esc(doc?r.np:r.doc)}</td><td class="n">${fmt(each(r))}</td></tr>`).join('')||
        `<tr><td class="l mut" colspan="5">${doc?'這個月還沒有你的紀錄':'這個月還沒有你為主要的紀錄'}</td></tr>`)+`</tbody></table></div></details>
     <details class="card sec" data-sec="me-all"${isOpen('me-all')?' open':''}><summary><span>各月合計</span><span class="sum-amt">${all.length} 個月</span></summary>
-      <div class="tw"><table><thead><tr><th class="l">月份</th><th>件數</th>${doc?'<th>點數</th><th>品項總點數</th><th>上班時數</th><th>每小時</th>':'<th>主要</th><th>平分</th><th>合計</th>'}</tr></thead><tbody>`+
-      all.map(({k,p})=>{ const hh=doc?docHours(name,k):null, rt=perHour(p.sales||0,hh);
+      <div class="tw"><table><thead><tr><th class="l">月份</th><th>件數</th>${doc?'<th>點數</th><th>上班時數</th>':'<th>主要</th><th>平分</th><th>合計</th>'}</tr></thead><tbody>`+
+      all.map(({k,p})=>{ const hh=doc?docHours(name,k):null;
         return `<tr><td class="l">${keyLabel(k)}</td><td class="n">${sumVals(p.it)}</td>`+(doc
-          ?`<td class="amt">${fmt(p.amt)}${bl.length&&p.amt?`<div class="estit gsub">${bl.filter(b=>(p.bb||{})[b]).map(b=>`${esc(bName(b))} ${fmt(p.bb[b])}`).join('<br>')}</div>`:''}</td><td class="n">${noP?'—':fmt(p.sales||0)}</td><td class="n">${hh==null?'—':hh}</td><td class="n">${noP||rt==null?'—':fmt(rt)}</td></tr>`
+          ?`<td class="amt">${fmt(p.amt)}${bl.length&&p.amt?`<div class="estit gsub">${bl.filter(b=>(p.bb||{})[b]).map(b=>`${esc(bName(b))} ${fmt(p.bb[b])}`).join('<br>')}</div>`:''}</td><td class="n">${hh==null?'—':hh}</td></tr>`
           :`<td class="n">${fmt(p.promo)}</td><td class="n">${fmt(p.share)}</td><td class="amt">${fmt(p.amt)}`+
            (bl.length&&p.amt?`<div class="estit gsub">${bl.filter(b=>(p.bb||{})[b]).map(b=>`${esc(bName(b))} ${fmt(p.bb[b])}`).join('<br>')}</div>`:'')+`</td></tr>`); }).join('')+`</tbody></table></div></details>
-    <div class="card"><h2>累積點數</h2>${cumTiles(cum)}
+    <details class="card sec" data-sec="me-cum"${isOpen('me-cum')?' open':''}><summary><span>累積點數</span><span class="sum-amt">尚未確認 ${fmt(cum.left)} 點</span></summary>${cumTiles(cum)}
       <div class="tw" style="margin-top:8px"><table><thead><tr><th class="l">確認日期</th>${brandList().length?'<th class="l">各廠牌</th>':''}<th>點數</th><th class="l">備註</th></tr></thead><tbody>`+
       (cum.recs.slice().reverse().map(r=>`<tr><td class="l">${esc(r.at)}</td>${brandList().length?`<td class="l" style="white-space:normal">${r.b?bbText(r.b):'<span class="mut">—</span>'}</td>`:''}<td class="n">${fmt(r.amt)}</td><td class="l" style="white-space:normal">${esc(r.note)}</td></tr>`).join('')||
-       `<tr><td class="l mut" colspan="${brandList().length?4:3}">還沒有確認紀錄</td></tr>`)+`</tbody></table></div></div>
+       `<tr><td class="l mut" colspan="${brandList().length?4:3}">還沒有確認紀錄</td></tr>`)+`</tbody></table></div></details>
     ${bigMeHtml()}
     ${meLockHtml()}
     ${installHtml()}
