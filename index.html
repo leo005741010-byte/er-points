@@ -328,7 +328,7 @@ if(location.protocol==='file:'||/^(localhost|127\.0\.0\.1)$/.test(location.hostn
 // 只下載 序／日期／品項數量／專師／醫師 欄，其他欄位不下載、不儲存。
 // ============================================================
 const LS='erCommission_v1';
-const APP_VER='2026.12.13b';
+const APP_VER='2026.12.13c';
 const PUBLIC_URL='https://leo005741010-byte.github.io/er-points/';   // 本機檔（file://）產生連結時用
 // ---- 個人查看模式 ----
 // 專師用的入口是 me.html（它載入這同一份程式、但先設 window.VIEW_ONLY）：只顯示本人的點數，
@@ -947,6 +947,8 @@ const INV_SHEET='庫存計算';
 const INV_ITEMS=[['dressing','水性','水性'],['scar','去疤','去疤'],['glue','黏著','黏著'],['repair','修護液','修護液'],['pingyu','平癒速','平癒速'],['higlue','高階黏著','高階黏著'],
   ['film','膠片','膠片'],['silver','銀泡棉(大)','銀大'],['silverS','銀泡棉(小)','銀小']];
 const INV_PIDS=INV_ITEMS.map(x=>x[0]);
+// 庫存卡的存量表不列這些品項（盤點／補貨紀錄照樣看得到以前的數量）：銀泡棉(小) 12月起不用了（2026-12-13）
+const INV_HIDE=['silverS'];
 const LS_INV_OK='erCommission_invOk';   // 這台裝置按過「知道了」的盤點不符提醒
 let invFail=null;
 async function fetchInv(id){
@@ -1007,7 +1009,7 @@ function renderInv(){
   const {inv,lastCnt,per}=s, now=inv.now||{};
   const tag=!lastCnt?'':invBad(lastCnt)?'<span class="tag no">✗ 盤點不符</span>':invRes(lastCnt)==='✓ 相符'?'<span class="tag ok">✓ 盤點相符</span>':'';
   const cell=v=>v==null?'<span class="mut">—</span>':`<span${v<0?' style="color:var(--bad);font-weight:700"':''}>${fmt(v)}</span>`;
-  const rows=INV_PIDS.map(pid=>{ const p=per[pid], n=p?now[pid]:null, used=n==null?null:p.cnt+p.add-n;
+  const rows=INV_PIDS.filter(pid=>!INV_HIDE.includes(pid)).map(pid=>{ const p=per[pid], n=p?now[pid]:null, used=n==null?null:p.cnt+p.add-n;
     return `<tr><td class="l"><b>${esc(prodName(pid))}</b></td><td class="n" style="font-size:16px">${cell(n)}</td>`+
       `<td class="n">${p?`${cell(p.cnt)}<small class="mut"> ${esc(p.d)}</small>`:cell(null)}</td><td class="n">${cell(p?p.add:null)}</td><td class="n">${cell(used)}</td></tr>`; }).join('');
   const list=inv.ev.map((e,i)=>({e,i})).reverse();
