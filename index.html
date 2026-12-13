@@ -330,7 +330,7 @@ if(location.protocol==='file:'||/^(localhost|127\.0\.0\.1)$/.test(location.hostn
 // 只下載 序／日期／品項數量／專師／醫師 欄，其他欄位不下載、不儲存。
 // ============================================================
 const LS='erCommission_v1';
-const APP_VER='2026.12.13m';
+const APP_VER='2026.12.14a';
 const PUBLIC_URL='https://leo005741010-byte.github.io/er-points/';   // 本機檔（file://）產生連結時用
 // ---- 個人查看模式 ----
 // 專師用的入口是 me.html（它載入這同一份程式、但先設 window.VIEW_ONLY）：只顯示本人的點數，
@@ -1445,12 +1445,6 @@ function renderMonth(){
     <div class="tile big clk" data-act="trend" data-m="units" role="button"><span class="tg">📈</span><div class="v">${c.units}</div><div class="l">總件數</div>
       <div class="s">${vsPrevHtml('units',cur)}</div>${projHtml('units',cur)?`<div class="s">${projHtml('units',cur)}</div>`:''}</div>
   </div>`;
-  // 各廠牌的品項總點數（每件點數表有選廠牌才有）：緊接在大磚下面
-  ensureBrandTrend();
-  if(brandList().length) h+=`<div class="tiles">${brandList().map(b=>`<div class="tile clk" data-act="trend" data-m="${esc('bs:'+b)}" role="button"><span class="tg">📈</span><div class="l">${esc(b)} 品項總點數</div><div class="v">${fmt(c.bs[b]||0)}</div><div class="s">${vsPrevHtml('bs:'+b,cur)}</div></div>`).join('')}</div>`;
-  // 組成橫條：這個月的品項總點數，各品項各佔多少
-  // 筆數放在組成的標題右邊（2026-12-13 主任：總件數下面不用列筆數和各品項件數，組成裡就有）
-  h+=mixCard('品項總點數的組成',pids.map(pid=>({label:prodName(pid),note:c.prod[pid]+' 件',v:c.prod[pid]*rateOf(c.cfg,pid).price,c:prodColor(pid)})),`${c.rows.length} 筆`);
   // 公積點數（各廠牌合併一塊）：2026-12-13 主任：＝歷來給的點數全部－歷來確認的點數全部，用最新的，每個月都顯示一樣（見 gjNow）。
   // 2026-12-12 主任：這一排只留公積點數——總點數、各廠牌總點數、各廠牌給的點數、還沒確認拿掉
   // （給的點數在各廠牌管理卡記；每個人還沒確認的在醫師管理、專師管理）
@@ -1458,7 +1452,12 @@ function renderMonth(){
   const gjTile=gjL.length?`<div class="tile clk${gjT<0?' due':''}" data-act="trend" data-m="gj" role="button"><span class="tg">📈</span><div class="l">公積點數</div><div class="v">${fmt(gjT)}</div>`+
       `<div class="s">${gjL.map(x=>`${esc(bLabel(x.b))} ${fmt(x.bal)}`).join('・')}</div></div>`
     :`<div class="tile"><div class="l">公積點數</div><div class="v mut">—</div><div class="s">還沒記給的點數</div></div>`;
-  h+=`<div class="tiles">${gjTile}</div>`;
+  // 各廠牌的品項總點數（每件點數表有選廠牌才有）：緊接在大磚下面；公積點數接在最後一個廠牌右邊（2026-12-14 主任）
+  ensureBrandTrend();
+  h+=`<div class="tiles">${brandList().map(b=>`<div class="tile clk" data-act="trend" data-m="${esc('bs:'+b)}" role="button"><span class="tg">📈</span><div class="l">${esc(b)} 品項總點數</div><div class="v">${fmt(c.bs[b]||0)}</div><div class="s">${vsPrevHtml('bs:'+b,cur)}</div></div>`).join('')}${gjTile}</div>`;
+  // 組成橫條：這個月的品項總點數，各品項各佔多少
+  // 筆數放在組成的標題右邊（2026-12-13 主任：總件數下面不用列筆數和各品項件數，組成裡就有）
+  h+=mixCard('品項總點數的組成',pids.map(pid=>({label:prodName(pid),note:c.prod[pid]+' 件',v:c.prod[pid]*rateOf(c.cfg,pid).price,c:prodColor(pid)})),`${c.rows.length} 筆`);
   top.innerHTML=h; h='';   // 月份標題＋數字磚在點數卡上方，醫師／專師表在下方
   // 醫師點數、醫師累積點數、專師點數、專師累積點數四張卡 2026-12-04 拿掉（主任）；
   // 2026-12-12 主任：每個人的確認表只放「醫師管理」「專師管理」兩張（各廠牌加起來），廠牌管理卡不再各放一份
