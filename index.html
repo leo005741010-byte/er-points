@@ -330,7 +330,7 @@ if(location.protocol==='file:'||/^(localhost|127\.0\.0\.1)$/.test(location.hostn
 // 只下載 序／日期／品項數量／專師／醫師 欄，其他欄位不下載、不儲存。
 // ============================================================
 const LS='erCommission_v1';
-const APP_VER='2026.12.13k';
+const APP_VER='2026.12.13l';
 const PUBLIC_URL='https://leo005741010-byte.github.io/er-points/';   // 本機檔（file://）產生連結時用
 // ---- 個人查看模式 ----
 // 專師用的入口是 me.html（它載入這同一份程式、但先設 window.VIEW_ONLY）：只顯示本人的點數，
@@ -1487,7 +1487,7 @@ function renderRateSave(){
 function renderRates(){
   const el=$('rates-view');
   if(!(el.contains(document.activeElement)&&document.activeElement.tagName==='INPUT')){   // 正在打字就不重畫
-    const saved=monthRates(cur||''), rates=draftRates(), sh=liveSharers(), auto=!state.cfg.sharers, N=sh.length, nOf=poolN;
+    const saved=monthRates(cur||''), rates=draftRates(), nOf=poolN;
     // 這個月的點數是自己的一組、還是沿用前面的
     const rs=state.cfg.rateSets||{}, own=!!(cur&&rs[cur]&&!rs[cur].del), src=cur?rateSetKey(cur):null;
     const prev=cur?rateSetKey(shiftKey(cur,-1)):null, lab=k=>k?keyLabel(k)+'的設定':'最初的設定';
@@ -1508,7 +1508,7 @@ function renderRates(){
       return `<h3 style="margin-top:14px">${esc(b)}品項的平分名單（<span class="cfg-n">${L.length}</span> 位）</h3>
         <div class="chips">${L.map(n=>`<span class="chip">${esc(n)}<button title="移出名單" data-act="bsh-del" data-b="${esc(b)}" data-n="${esc(n)}">×</button></span>`).join('')}</div>
         <div class="row"><input type="text" id="bsh-new-${i}" placeholder="新增姓名" style="width:130px"><button class="btn mini outline" data-act="bsh-add" data-b="${esc(b)}" data-i="${i}">＋加入</button>
-          <button class="btn mini ghost" data-act="bsh-reset" data-b="${esc(b)}">↺ 改回用上面的平分名單</button></div>`; };
+          <button class="btn mini ghost" data-act="bsh-reset" data-b="${esc(b)}">↺ 改回用原本的平分名單</button></div>`; };
     const PL=productList(), BL=brandList(), cp=liveCap();
     const capB=cp&&cp.pids.length&&cp.pids.every(pid=>brandOf(pid)===brandOf(cp.pids[0]))?brandOf(cp.pids[0]):null;   // 上限的品項都是同一個廠牌就放進那個廠牌
     const groups=BL.length?BL.concat(PL.some(p=>!brandOf(p.id))?['']:[]):null;
@@ -1519,11 +1519,7 @@ function renderRates(){
     ${body}
     <div id="rates-save"></div>
     <div id="rates-note"></div>
-    ${groups&&capB&&groups.includes(capB)?'':capHtml()}
-    <h3>專師平分名單（<span class="cfg-n">${N}</span> 位）</h3>
-    <div class="chips">${sh.map(n=>`<span class="chip">${esc(n)}<button title="移出名單" data-act="sharer-del" data-n="${esc(n)}">×</button></span>`).join('')||'<span class="mut">（空的）</span>'}</div>
-    <div class="row"><input type="text" id="sharer-new" placeholder="新增姓名" style="width:130px"><button class="btn mini outline" data-act="sharer-add">＋加入</button>
-      ${auto?'<span class="mut" style="font-size:12.5px">目前跟著試算表「名單」頁的專師名單</span>':'<button class="btn mini ghost" data-act="sharer-reset">↺ 改回跟著試算表名單頁</button>'}</div>`;
+    ${groups&&capB&&groups.includes(capB)?'':capHtml()}`;   // 專師平分名單那一塊 2026-12-13 主任說拿掉（名單照舊，跟著試算表「名單」頁）
   }
   renderRateSave(); renderRatesNote();
 }
