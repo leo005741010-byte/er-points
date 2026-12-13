@@ -328,7 +328,7 @@ if(location.protocol==='file:'||/^(localhost|127\.0\.0\.1)$/.test(location.hostn
 // 只下載 序／日期／品項數量／專師／醫師 欄，其他欄位不下載、不儲存。
 // ============================================================
 const LS='erCommission_v1';
-const APP_VER='2026.12.12c';
+const APP_VER='2026.12.13a';
 const PUBLIC_URL='https://leo005741010-byte.github.io/er-points/';   // 本機檔（file://）產生連結時用
 // ---- 個人查看模式 ----
 // 專師用的入口是 me.html（它載入這同一份程式、但先設 window.VIEW_ONLY）：只顯示本人的點數，
@@ -1409,13 +1409,12 @@ function renderMonth(){
   if(brandList().length) h+=`<div class="tiles">${brandList().map(b=>`<div class="tile clk" data-act="trend" data-m="${esc('bs:'+b)}" role="button"><span class="tg">📈</span><div class="l">${esc(b)} 品項總點數</div><div class="v">${fmt(c.bs[b]||0)}</div><div class="s">${vsPrevHtml('bs:'+b,cur)}</div></div>`).join('')}</div>`;
   // 組成橫條：這個月的品項總點數，各品項各佔多少
   h+=mixCard('品項總點數的組成',pids.map(pid=>({label:prodName(pid),note:c.prod[pid]+' 件',v:c.prod[pid]*rateOf(c.cfg,pid).price,c:prodColor(pid)})));
-  // 公積點數（2026-12-03 主任：＝廠牌給的點數－已確認的點數，各廠牌合併一塊）。
+  // 公積點數（各廠牌合併一塊）：2026-12-13 主任：＝歷來給的點數全部－歷來確認的點數全部，用最新的，每個月都顯示一樣（見 gjNow）。
   // 2026-12-12 主任：這一排只留公積點數——總點數、各廠牌總點數、各廠牌給的點數、還沒確認拿掉
   // （給的點數在各廠牌管理卡記；每個人還沒確認的在醫師管理、專師管理）
-  const gx={ca,cb:{}}; gx.cb[cur]=confirmedB(cur,ca);
-  const gjL=brandList().map(b=>({b,G:gjBal(b,cur,gx)})).filter(x=>x.G), gjT=gjL.reduce((t,x)=>t+x.G.bal,0);
+  const GJ=gjNow(ca), gjL=GJ.L, gjT=GJ.bal;
   const gjTile=gjL.length?`<div class="tile clk${gjT<0?' due':''}" data-act="trend" data-m="gj" role="button"><span class="tg">📈</span><div class="l">公積點數</div><div class="v">${fmt(gjT)}</div>`+
-      `<div class="s">${gjL.map(x=>`${esc(x.b)} ${fmt(x.G.bal)}`).join('・')}</div></div>`
+      `<div class="s">${gjL.map(x=>`${esc(bLabel(x.b))} ${fmt(x.bal)}`).join('・')}</div></div>`
     :`<div class="tile"><div class="l">公積點數</div><div class="v mut">—</div><div class="s">還沒記給的點數</div></div>`;
   h+=`<div class="tiles">${gjTile}</div>`;
   top.innerHTML=h; h='';   // 月份標題＋數字磚在點數卡上方，醫師／專師表在下方
@@ -1677,7 +1676,7 @@ const TREND={
   cost:   {title:'原始總點數',  unit:'點', get:k=>calcMonth(k).cost, hist:histCost},
   diff:   {title:'總點數差',    unit:'點', get:k=>{ const c=calcMonth(k); return c.sales-c.cost; }, hist:k=>histSales(k)-histCost(k), est:1},
   rebate: {title:'折讓點數',    unit:'點', get:k=>{ const c=calcMonth(k); return c.cost-c.vendor; }, hist:k=>histCost(k)-histVendor(k), est:1},
-  gj:     {title:'公積點數',    unit:'點', get:k=>{ const x={}, L=brandList().map(b=>gjBal(b,k,x)).filter(Boolean); return L.length?L.reduce((a,G)=>a+G.bal,0):null; }},   // 各廠牌（有記給的點數的）累積到那個月的公積點數
+  gj:     {title:'公積點數',    unit:'點', get:k=>gjAt(k)},   // 每個月底的公積點數（最新的月份＝主畫面的磚，見 gjAt）
   myamt:  {title:'我的點數',    unit:'點', get:k=>meOf(k).amt},
   myunits:{get title(){ return isDocView()?'我的件數':'我的主要件數'; },unit:'件', get:k=>sumVals(meOf(k).it)},
   mysales:{title:'我的品項總點數',unit:'點', get:k=>meOf(k).sales||0},
@@ -1826,11 +1825,12 @@ function showTrend(m){
     (T.mgr&&!VIEW&&cur&&/^rv:/.test(m)?(()=>{ const M=mgrBase(T.mgr,cur); if(M.tot==null) return '';
       const mh=mixHtml(M.rv.map((x,i)=>({label:`${shortDate(x.at)||x.at} 收到`,note:`算到 ${mdTxt(cur,x.to||M.D)}${x.note?'・'+x.note:''}`,v:Number(x.amt)||0,c:PCOLOR[i%PCOLOR.length]})));
       return mh?`<div class="cumh">${keyLabel(cur)}・每一筆</div>${mh}`:''; })():'')+
-    // 公積點數（各廠牌合併，2026-12-04 起只有主畫面這一塊）：這個月各廠牌各多少（可能是負的，所以用表不用橫條）
-    (m==='gj'&&!VIEW&&cur?(()=>{ const x={}, L=brandList().map(b=>({b,G:gjBal(b,cur,x)})).filter(z=>z.G); if(!L.length) return '';
-      return `<div class="cumh">${keyLabel(cur)}・各廠牌</div><div class="tw"><table><tbody>`+
-        L.map(z=>`<tr><td class="l" style="white-space:normal"><b>${esc(z.b)}</b><div class="estit">${esc(gjTxt(z.G))}</div></td><td class="amt">${z.G.bal<0?`<span class="bad">${fmt(z.G.bal)}</span>`:fmt(z.G.bal)}</td></tr>`).join('')+
-        `<tr class="tot"><td class="l">合計</td><td class="amt">${fmt(L.reduce((t,z)=>t+z.G.bal,0))}</td></tr></tbody></table></div>`; })():'');
+    // 公積點數（各廠牌合併，2026-12-04 起只有主畫面這一塊）：到現在各廠牌給的全部－確認的全部（可能是負的，所以用表不用橫條）
+    (m==='gj'&&!VIEW?(()=>{ const G=gjNow(); if(!G.L.length) return '';
+      const neg=v=>v<0?`<span class="bad">${fmt(v)}</span>`:fmt(v);
+      return `<div class="cumh">到現在・各廠牌</div><div class="tw"><table><thead><tr><th class="l">廠牌</th><th>給的</th><th>確認的</th><th>公積點數</th></tr></thead><tbody>`+
+        G.L.map(z=>`<tr><td class="l"><b>${esc(bLabel(z.b))}</b></td><td class="n">${fmt(z.giv)}</td><td class="n">${fmt(z.conf)}</td><td class="amt">${neg(z.bal)}</td></tr>`).join('')+
+        `<tr class="tot"><td class="l">合計</td><td class="n">${fmt(G.L.reduce((t,z)=>t+z.giv,0))}</td><td class="n">${fmt(G.L.reduce((t,z)=>t+z.conf,0))}</td><td class="amt">${neg(G.bal)}</td></tr></tbody></table></div>`; })():'');
   $('dlg').innerHTML=`<h2>${T.title}${cumH?'':'・逐月趨勢'}<button class="btn mini ghost" data-act="close">關閉</button></h2>
     ${whoH}${cumH}${pts.length?lineSvg(pts,cur):'<div class="empty">還沒有資料</div>'}
     <div class="tw"><table><thead><tr><th class="l">月份</th><th>${T.title}</th><th>較上月</th></tr></thead><tbody>`+
@@ -2335,7 +2335,7 @@ async function ledDel(pk,id){
 // ---------- 廠牌管理卡（2026-12-03：原本只在電腦本機的廠牌管理頁併進來，手機也能用）----------
 // 在「其他設定」勾選的廠牌（cfg.mgr），每個月有一張管理卡：
 //  ・廠牌給的點數：主任自己記（可以分幾次，每筆記收到那天、算到幾號），存在 state.rv，跟著加密同步
-//  ・公積點數（gjBal）照算，但 2026-12-04 起管理卡上不顯示，只在主畫面合併成一塊「公積點數」磚
+//  ・公積點數（gjNow）2026-12-04 起管理卡上不顯示，只在主畫面合併成一塊「公積點數」磚
 //  ・每個人：這個月這個廠牌的點數、已確認、之前月份還沒確認的；按「確認…」就是專師點數／醫師累積點數的同一個確認視窗
 //  ・先確認＝已經確認、但超過廠牌給到那天為止該有的部分（廠牌還沒給到的日子先確認了）
 const mgrOn=b=>!!(state.cfg.mgr&&state.cfg.mgr.m&&state.cfg.mgr.m[b]);
@@ -2362,20 +2362,28 @@ function mgrBase(b,k,cb){
   cb=cb||confirmedB(k); const cfN=cb.n[b]||0, cfD=cb.d[b]||0, conf=cfN+cfD;
   return {b,k,rv,tot,C,D,pids,rows,dueN,dueD,dueC,cfN,cfD,conf,gj:tot!=null?Math.round(tot-conf):null};
 }
-// 公積點數一個月一個月累積下去（2026-12-03 主任：上個月發完剩下的接到這個月）：從這個廠牌第一次記給的點數那個月開始，
-// 每個月＋給的點數－已確認的點數。之後才確認的舊月份點數也會從那個月扣掉、一路影響到現在。
-// ctx＝同一次畫面共用的計算結果 {ca:cumAll(),cb:{月:confirmedB}}，免得每個月重算
-function gjBal(b,k,ctx){
-  ctx=ctx||{}; ctx.cb=ctx.cb||{}; if(!ctx.ca) ctx.ca=cumAll();
-  // 從這個廠牌第一次記給的點數、或第一次有確認的那個月開始（2026-12-04 主任：廠牌還沒給、先確認的也要算進公積，所以會是負的）
-  const rvF=Object.values(state.rv||{}).filter(x=>x&&!x.del&&x.b===b).map(x=>x.k).sort()[0];
-  const cfF=allKeys().find(m=>((ctx.cb[m]||(ctx.cb[m]=confirmedB(m,ctx.ca))).all[b]||0)>0);
-  const f=[rvF,cfF].filter(Boolean).sort()[0]; if(!f||!k||k<f) return null;
-  let bal=0, prev=0, M=null;
-  for(let m=f;m<=k;m=shiftKey(m,1)){ const cb=ctx.cb[m]||(ctx.cb[m]=confirmedB(m,ctx.ca)); M=mgrBase(b,m,cb); prev=bal; bal+=(M.tot||0)-M.conf; }
-  return {bal:Math.round(bal),prev:Math.round(prev),M,first:f};
+// 公積點數（2026-12-13 主任：＝歷來廠牌給的點數全部－歷來確認的點數全部，用最新的，每個月都顯示一樣）
+// 各廠牌：給的＝state.rv 全部（不分月份）；確認的＝每位專師、醫師所有確認紀錄分到這個廠牌的（cumAll 的 pB，沒分廠牌的舊紀錄照廠牌順序補）
+function gjNow(ca){
+  ca=ca||cumAll(); const g={}, c={}, hasB=brandList().length>0;
+  Object.values(state.rv||{}).forEach(x=>{ if(x&&!x.del&&x.b!=null) g[x.b]=(g[x.b]||0)+(Number(x.amt)||0); });
+  Object.values(ca).forEach(x=>{ if(x.role!=='n'&&x.role!=='d') return;
+    if(hasB) Object.keys(x.pB||{}).forEach(b=>{ c[b]=(c[b]||0)+(x.pB[b]||0); }); else c['']=(c['']||0)+x.paid; });
+  const L=[...new Set([...Object.keys(g),...Object.keys(c)])].sort(brandSort)
+    .map(b=>({b,giv:g[b]||0,conf:c[b]||0,bal:Math.round((g[b]||0)-(c[b]||0))})).filter(z=>z.giv||z.conf);
+  return {L,bal:L.reduce((t,z)=>t+z.bal,0)};
 }
-const gjTxt=G=>`${G.first<G.M.k?`上月留下 ${fmt(G.prev)}＋`:''}給的 ${fmt(G.M.tot||0)}－已確認 ${fmt(G.M.conf)}`;
+// 折線圖：每個月底的公積點數＝到那個月底收到的給的點數（收到那天）－到那個月底的確認（確認日）；最新的月份＝gjNow（跟磚一樣）
+function gjAt(k){
+  const ks=allKeys().filter(m=>state.data.months[m]);
+  if(k===ks[ks.length-1]){ const G=gjNow(); return G.L.length?G.bal:null; }
+  const [y,m]=k.split('-').map(Number), end=`${y+1911}-${pad(m)}-${pad(dimOf(k))}`, endK=d=>!d||String(d)<=end;
+  let any=false, bal=0;
+  Object.values(state.rv||{}).forEach(x=>{ if(!x||x.del||!(x.at?endK(x.at):x.k<=k)) return; any=true; bal+=Number(x.amt)||0; });
+  Object.values(cumAll()).forEach(x=>{ if(x.role!=='n'&&x.role!=='d') return;
+    x.recs.forEach(r=>{ const mk=/^m:/.test(r.id)?r.id.slice(2):null; if(r.at?!endK(r.at):(mk?mk>k:true)) return; any=true; bal-=r.amt; }); });
+  return any?Math.round(bal):null;
+}
 function mgrOf(b,k,ca){
   ca=ca||cumAll();
   const M=mgrBase(b,k,confirmedB(k,ca)), z={ppl:[],npPts:0,docPts:0,left:0,pre:0,ahead:0,now:0}; if(!state.data.months[k]) return Object.assign(M,z);
