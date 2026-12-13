@@ -330,7 +330,7 @@ if(location.protocol==='file:'||/^(localhost|127\.0\.0\.1)$/.test(location.hostn
 // 只下載 序／日期／品項數量／專師／醫師 欄，其他欄位不下載、不儲存。
 // ============================================================
 const LS='erCommission_v1';
-const APP_VER='2026.12.13i';
+const APP_VER='2026.12.13j';
 const PUBLIC_URL='https://leo005741010-byte.github.io/er-points/';   // 本機檔（file://）產生連結時用
 // ---- 個人查看模式 ----
 // 專師用的入口是 me.html（它載入這同一份程式、但先設 window.VIEW_ONLY）：只顯示本人的點數，
@@ -1181,6 +1181,20 @@ function lockApi(params,timeoutMs){
     document.head.appendChild(s);
   });
 }
+// 給到哪天傳給試算表（2026-12-13 主任：外面看庫存的使用紀錄分「尚未確認／已確認」）：
+// 各品項＝它的廠牌最近一次記的給的點數算到哪天（cutDef），送 {庫存計算欄名:'西元年-月-日'}＋t（給的點數、廠牌設定最後修改的時間，
+// 那邊比存著的舊就不蓋）。跟這台上次送的一樣就不送；只有主任頁、設定了試算表網頁程式才送
+const LS_CF='erCommission_cfSent';
+let _cfTimer=0;
+function schedCf(){ if(VIEW||!lockCfg()) return; clearTimeout(_cfTimer); _cfTimer=setTimeout(pushStockCf,1500); }
+async function pushStockCf(){
+  if(VIEW||!lockCfg()||!brandList().length) return;
+  const cf={}; INV_ITEMS.forEach(([pid,lab])=>{ const b=brandOf(pid), c=b&&cutDef(b); if(c) cf[lab]=isoOfCut(c); });
+  let t=(state.cfg.brand&&state.cfg.brand.t)||0; Object.values(state.rv||{}).forEach(x=>{ if(x&&x.t>t) t=x.t; });
+  const s=JSON.stringify(cf); let was=null; try{ was=localStorage.getItem(LS_CF); }catch(e){}
+  if(was===s) return;
+  try{ await lockApi({a:'cf',cf:s,t}); try{ localStorage.setItem(LS_CF,s); }catch(e){} }catch(e){}   // 送不到下次再送
+}
 // 月份 → 試算表分頁名稱（封存的「115年9月」優先，否則「9月」）
 const tabOfKey=k=>{ const [y,m]=k.split('-').map(Number), arch=`${y}年${m}月`; return ((_lay&&_lay.real)||[]).includes(arch)?arch:`${m}月`; };
 const isLockedKey=k=>!!(state.data.locks&&(state.data.locks.tabs||[]).includes(tabOfKey(k)));
@@ -1312,6 +1326,7 @@ function renderAll(){
   $('card-rates').style.display=cur?'':'none';
   const st={}, ca=cumAll(), stat=k=>st[k]||(st[k]=monthStat(k,ca).state);
   renderAlerts(); renderStatus(); renderMonth(); renderInv(); renderRates(); renderCfg();
+  schedCf();   // 給到哪天有變就傳給試算表
   renderMonthBar(ks,stat,'<span><i class="done"></i>全部確認</span><span><i class="part"></i>確認一部分</span><span><i class="none"></i>還沒確認</span>');
 }
 // 最下面的月份列：‹ 115年10月 ›。點中間跳出月曆式選單（一年 12 格，有資料的月份才能點，圓點是確認進度）
