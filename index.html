@@ -328,7 +328,7 @@ if(location.protocol==='file:'||/^(localhost|127\.0\.0\.1)$/.test(location.hostn
 // 只下載 序／日期／品項數量／專師／醫師 欄，其他欄位不下載、不儲存。
 // ============================================================
 const LS='erCommission_v1';
-const APP_VER='2026.12.13c';
+const APP_VER='2026.12.13d';
 const PUBLIC_URL='https://leo005741010-byte.github.io/er-points/';   // 本機檔（file://）產生連結時用
 // ---- 個人查看模式 ----
 // 專師用的入口是 me.html（它載入這同一份程式、但先設 window.VIEW_ONLY）：只顯示本人的點數，
@@ -383,8 +383,12 @@ function brandListRaw(){ const out=[], late=[], sp=(state.cfg.brand&&state.cfg.b
   rawProducts().forEach(p=>{ const b=brandOf(p.id); if(!b||out.includes(b)||late.includes(b)) return; (sp.includes(p.id)&&b===p.name?late:out).push(b); });
   return out.concat(late.filter(b=>!out.includes(b))); }
 // 廠牌順序（2026-12-13 主任：所有地方都照主任排的順序）：cfg.bOrd={o:[廠牌…],t}，跟著加密同步（廠牌名稱不會出現在網頁檔裡），
-// 在「其他設定 → 廠牌順序」改；沒排過的廠牌接在後面照原本的順序。品項（productList）也照廠牌順序排
-const bOrd=()=>(state.cfg.bOrd&&Array.isArray(state.cfg.bOrd.o))?state.cfg.bOrd.o:[];
+// 在「其他設定 → 廠牌順序」改；沒排過的廠牌接在後面照原本的順序。品項（productList）也照廠牌順序排。
+// 還沒排過（沒有 cfg.bOrd）就用主任 12-13 指定的預設順序：只放名稱的雜湊（公開檔不寫廠牌名稱），手機、網站、個人頁不用等電腦本機版
+const BORD_H=['a00799','ouyswb','1myw64w'];
+const _strH={}, strH=s=>{ s=String(s); if(_strH[s]) return _strH[s]; let h=0x811c9dc5; for(const ch of s){ h^=ch.codePointAt(0); h=Math.imul(h,0x01000193)>>>0; } return (_strH[s]=h.toString(36)); };
+const bOrd=()=>{ const o=state.cfg.bOrd&&Array.isArray(state.cfg.bOrd.o)?state.cfg.bOrd.o:null; if(o&&o.length) return o;
+  const raw=brandListRaw(); return BORD_H.map(h=>raw.find(b=>strH(b)===h)).filter(Boolean); };
 function brandList(){ const L=brandListRaw(), o=bOrd(); if(!o.length) return L;
   const r=(b,i)=>{ const k=o.indexOf(b); return k<0?1000+i:k; };
   return L.map((b,i)=>({b,r:r(b,i)})).sort((x,y)=>x.r-y.r).map(x=>x.b); }
@@ -664,6 +668,8 @@ function roundBrands(o,amt){
 }
 // 廠牌排序：照每件點數表的順序，未選廠牌（''）排最後
 const brandSort=(x,y)=>[x,y].map(b=>{ const i=brandList().indexOf(b); return b===''?999:i<0?99:i; }).reduce((a,c)=>a-c);
+// 沒分廠牌的舊確認紀錄「照廠牌順序依序補」用原本的順序（主任改畫面上的廠牌順序，不能讓舊紀錄算到別的廠牌去）
+const brandSortRaw=(x,y)=>[x,y].map(b=>{ const i=brandListRaw().indexOf(b); return b===''?999:i<0?99:i; }).reduce((a,c)=>a-c);
 const bbText=bb=>Object.keys(bb||{}).filter(b=>bb[b]).sort(brandSort).map(b=>`${esc(b||'未選廠牌')} ${fmt(bb[b])}`).join('、');
 // 這個月有紀錄的品項（依設定表的順序；設定表還沒有的新品項排最後）
 function monthPids(c){
@@ -1930,7 +1936,7 @@ const subB=(a,b)=>{ const r={}; [...new Set([...Object.keys(a||{}),...Object.key
 function npGot(p){
   const r=p.rec; if(!r) return {};
   if(r.b) return cleanB(r.b);
-  const bb=p.bb||{}, ks=Object.keys(bb).sort(brandSort), o={}; let left=Number(r.amt)||0;
+  const bb=p.bb||{}, ks=Object.keys(bb).sort(brandSortRaw), o={}; let left=Number(r.amt)||0;
   ks.forEach(b=>{ const v=Math.max(0,Math.min(left,bb[b]||0)); if(v){ o[b]=v; left-=v; } });
   if(left) o[ks[0]||'']=(o[ks[0]||'']||0)+left;
   return o;
@@ -2185,7 +2191,7 @@ function cumAll(){
   Object.keys(state.led||{}).forEach(id=>{ const r=state.led[id]; if(r&&!r.del&&/^[dn]\|./.test(r.pk||'')) get(r.pk).recs.push({id,amt:Number(r.amt)||0,b:r.b?cleanB(r.b):null,to:r.to||null,at:r.at||'',note:r.note||''}); });
   Object.values(o).forEach(x=>{ x.recs.sort((a,b)=>String(a.at).localeCompare(String(b.at))); x.paid=x.recs.reduce((t,r)=>t+r.amt,0);
     const pB={}; x.recs.forEach(r=>{ if(hasB&&r.b) Object.keys(r.b).forEach(b=>{ pB[b]=(pB[b]||0)+r.b[b]; }); });
-    const ks=Object.keys(x.tB).sort(brandSort);
+    const ks=Object.keys(x.tB).sort(brandSortRaw);
     x.recs.forEach(r=>{ if(hasB&&r.b) return; let left=r.amt;   // 沒分廠牌的紀錄：照廠牌順序依序補
       ks.forEach(b=>{ const v=Math.max(0,Math.min(left,(x.tB[b]||0)-(pB[b]||0))); if(v){ pB[b]=(pB[b]||0)+v; left-=v; } });
       if(left){ const b0=ks[0]||''; pB[b0]=(pB[b0]||0)+left; } });
