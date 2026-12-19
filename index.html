@@ -2399,8 +2399,8 @@ function gjNow(ca){
     if(hasB) Object.keys(x.pB||{}).forEach(b=>{ c[b]=(c[b]||0)+(x.pB[b]||0); }); else c['']=(c['']||0)+x.paid; });
   const L=[...new Set([...Object.keys(g),...Object.keys(c)])].sort(brandSort)
     .map(b=>({b,giv:g[b]||0,conf:c[b]||0,bal:Math.round((g[b]||0)-(c[b]||0))})).filter(z=>z.giv||z.conf);
-  const raw=L.reduce((t,z)=>t+z.bal,0), used=guList().reduce((t,x)=>t+x.amt,0);
-  return {L,raw,used,bal:raw-used};   // bal＝扣掉公積管理用掉的（回撥、買東西、給內科NP…）以後剩下的
+  const raw=L.reduce((t,z)=>t+z.bal,0), used=guList().reduce((t,x)=>t+x.amt,0), A=guAuto(ca), auto=A.reduce((t,x)=>t+x.amt,0);
+  return {L,raw,used,bal:raw-used,A,auto};   // bal＝扣掉公積管理用掉的（回撥、買東西、給內科NP…）以後剩下的
 }
 // 折線圖：每個月底的公積點數＝到那個月底收到的給的點數（收到那天）－到那個月底的確認（確認日）；最新的月份＝gjNow（跟磚一樣）
 function gjAt(k){
@@ -2575,20 +2575,35 @@ function rvAdd(b,i){
 // ---------- 公積管理（2026-12-19 主任）----------
 // 公積累積到一定程度可能回撥、拿來買東西、給內科NP（例 500）…：每一筆記在 state.gu，跟著加密同步；
 // 公積點數（gjNow 的 bal、主畫面那塊磚、折線圖）＝原本的公積（歷來給的－歷來確認的）－這裡用掉的
-const GU_KIND={back:'回撥',buy:'買東西',np:'給內科NP',other:'其他'}, GU_DEF={np:500};
+const GU_KIND={back:'回撥',buy:'買東西',np:'給內科NP',other:'其他'}, GU_DEF={};   // 給內科NP 確認時自動帶入（guAuto），手動選單不放，免得扣兩次
 function guList(){ return Object.keys(state.gu||{}).map(id=>Object.assign({id},state.gu[id])).filter(x=>x&&!x.del&&Number(x.amt)>0)
   .map(x=>Object.assign(x,{amt:Math.round(Number(x.amt))})).sort((x,y)=>String(y.at).localeCompare(String(x.at))||(y.t||0)-(x.t||0)); }
+// 給內科NP 自動帶入（2026-12-19 主任：「給了內科NP，要自動串進公積管理」）：
+// 內科專師一個月固定（例 1,000）裡，sub（例 500）從平分池扣，其他（例 500）本來就從公積出——確認給內科專師時，
+// 公積（給的－確認的）已經自動少了那一部分，所以這裡只是「列出來」，不再從公積扣一次（不然會扣兩次）。
+// 每位每個月一列：那個月確認到平癒速那一組的點數 ×（amt−sub）／amt；日期＝最近一次確認那天
+function guAuto(ca){
+  const out=[]; ca=ca||cumAll();
+  allKeys().filter(k=>k>=XS_FROM&&state.data.months[k]).forEach(k=>{ const c=calcMonth(k), X=c.xs; if(!X||!X.amt) return;
+    const bs=brandList().filter(b=>brandGroup(c.cfg,b)===X.g), part=(X.amt-X.sub)/X.amt; if(!(part>0)) return;
+    X.to.forEach(nm=>{ const x=ca['n|'+nm]; if(!x) return;
+      const got=bs.reduce((t,b)=>t+(((x.aB[k]||{})[b])||0),0), amt=Math.round(got*part); if(!(amt>0)) return;
+      const rs=x.recs.filter(r=>r.b?bs.some(b=>Number(r.b[b])>0):true), at=(rs.length?rs[rs.length-1].at:'')||'';
+      out.push({id:'auto:'+k+':'+nm,auto:1,at,kind:'np',amt,k,name:nm,got,note:`${nm}・${keyLabel(k)}（確認 ${fmt(got)}，其中 ${fmt(amt)} 公積出）`}); }); });
+  return out;
+}
 let guKindSel='back';
 function renderGj(){
   const el=$('gj-view'); if(!el) return;
   if(el.contains(document.activeElement)&&/^(INPUT|SELECT)$/.test(document.activeElement.tagName)) return;   // 正在打字就不重畫
-  const G=gjNow(), L=guList(), neg=v=>v<0?`<span class="bad">${fmt(v)}</span>`:fmt(v);
+  const G=gjNow(), L=guList().concat(G.A).sort((x,y)=>String(y.at).localeCompare(String(x.at))), neg=v=>v<0?`<span class="bad">${fmt(v)}</span>`:fmt(v);
+  const tot=G.raw+G.auto, usedA=G.used+G.auto;   // 自動帶入的給內科NP：公積本來就扣過，累積、已用都加回來看（剩下不變）
   const byK={}; L.forEach(x=>{ const k=GU_KIND[x.kind]?x.kind:'other'; byK[k]=(byK[k]||0)+x.amt; });
   $('card-gj').querySelector('summary').textContent='💰 公積管理（剩 '+fmt(G.bal)+'）';
-  const kOpt=Object.keys(GU_KIND).map(k=>`<option value="${k}"${k===guKindSel?' selected':''}>${GU_KIND[k]}</option>`).join('');
+  const kOpt=Object.keys(GU_KIND).filter(k=>k!=='np').map(k=>`<option value="${k}"${k===guKindSel?' selected':''}>${GU_KIND[k]}</option>`).join('');
   el.innerHTML=`<div class="tiles">
-      <div class="tile${G.bal<0?' due':''}"><div class="l">公積點數（剩下）</div><div class="v">${fmt(G.bal)}</div><div class="s">累積 ${fmt(G.raw)}・已用 ${fmt(G.used)}</div></div>
-      <div class="tile"><div class="l">已用</div><div class="v${G.used?'':' mut'}">${G.used?fmt(G.used):'—'}</div>
+      <div class="tile${G.bal<0?' due':''}"><div class="l">公積點數（剩下）</div><div class="v">${fmt(G.bal)}</div><div class="s">累積 ${fmt(tot)}・已用 ${fmt(usedA)}</div></div>
+      <div class="tile"><div class="l">已用</div><div class="v${usedA?'':' mut'}">${usedA?fmt(usedA):'—'}</div>
         <div class="s">${Object.keys(GU_KIND).filter(k=>byK[k]).map(k=>`${GU_KIND[k]} ${fmt(byK[k])}`).join('・')||'還沒記'}</div></div>
     </div>
     <h3>記一筆</h3>
@@ -2599,9 +2614,10 @@ function renderGj(){
       <label>備註 <input type="text" id="gu-note" style="width:160px" placeholder="例：買什麼、給誰"></label>
       <button class="btn" data-act="gu-add">記下</button></div>`+
     (L.length?`<div class="tw" style="margin-top:12px"><table><thead><tr><th class="l">日期</th><th class="l">用途</th><th>點數</th><th class="l">備註</th><th></th></tr></thead><tbody>`+
-      L.map(x=>`<tr><td class="l">${esc(x.at)}</td><td class="l">${esc(GU_KIND[x.kind]||'其他')}</td><td class="n">${fmt(x.amt)}</td><td class="l" style="white-space:normal">${esc(x.note||'')}</td>`+
-        `<td class="n"><button class="btn mini ghost" data-act="gu-del" data-id="${esc(x.id)}">刪除</button></td></tr>`).join('')+
-      `<tr class="tot"><td class="l">合計</td><td></td><td class="n">${neg(G.used)}</td><td></td><td></td></tr></tbody></table></div>`
+      L.map(x=>`<tr><td class="l">${esc(x.at)}</td><td class="l">${esc(GU_KIND[x.kind]||'其他')}${x.auto?' <span class="mut">（自動）</span>':''}</td><td class="n">${fmt(x.amt)}</td><td class="l" style="white-space:normal">${esc(x.note||'')}</td>`+
+        `<td class="n">${x.auto?'':`<button class="btn mini ghost" data-act="gu-del" data-id="${esc(x.id)}">刪除</button>`}</td></tr>`).join('')+
+      `<tr class="tot"><td class="l">合計</td><td></td><td class="n">${neg(usedA)}</td><td></td><td></td></tr></tbody></table></div>`+
+      (G.auto?'<div class="mut" style="margin-top:6px;font-size:13px">「給內科NP（自動）」是確認給內科專師時自動帶進來的（一個月固定裡從公積出的那一部分）；確認時公積就已經扣了，不會再扣一次。取消那筆確認，這一列就會跟著不見。</div>':'')
     :'<div class="mut" style="margin-top:10px">還沒有用過公積。</div>');
 }
 function guKind(k){ guKindSel=GU_KIND[k]?k:'other'; const a=$('gu-amt'); if(a&&(!a.value||Object.values(GU_DEF).includes(Number(a.value)))) a.value=GU_DEF[guKindSel]||''; }
