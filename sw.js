@@ -1,6 +1,6 @@
 // 急診點數 Service Worker
 // 改版後手機還看到舊畫面：把 CACHE 版本號 +1 再推（或在 App「其他設定 → 強制更新」）
-const CACHE='er-points-v3';
+const CACHE='er-points-v4';
 const CORE=['./','./index.html','./me.html','./manifest.json','./manifest-me.json','./icon-192.png','./icon-512.png','./apple-touch-icon.png'];
 
 self.addEventListener('install', e=>{

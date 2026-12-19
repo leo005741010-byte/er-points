@@ -340,7 +340,7 @@ if(location.protocol==='file:'||/^(localhost|127\.0\.0\.1)$/.test(location.hostn
 // 只下載 序／日期／品項數量／專師／醫師 欄，其他欄位不下載、不儲存。
 // ============================================================
 const LS='erCommission_v1';
-const APP_VER='2026.12.14d';
+const APP_VER='2026.12.19a';
 const PUBLIC_URL='https://leo005741010-byte.github.io/er-points/';   // 本機檔（file://）產生連結時用
 // ---- 個人查看模式 ----
 // 專師用的入口是 me.html（它載入這同一份程式、但先設 window.VIEW_ONLY）：只顯示本人的點數，
@@ -915,18 +915,23 @@ async function fetchRosterCol(id){
 // 欄位配置與「哪些分頁真的有資料」記 30 分鐘：期間每分鐘的自動更新只讀有資料的分頁＋這個月、下個月（新開的分頁），
 // 不用每次都讀 12 個分頁的表頭、再把不存在的分頁回的「第一個分頁」整份重抓（原本一次 25 個請求、約 400 KB）。
 // 按「更新」、換試算表、或欄位對不上時整份重讀
-const LAY_TTL=30*60*1000;
-let _lay=null;   // {id,at,lay,real:[分頁名稱]}
+// 2026-12-19 加速：欄位配置存在這台裝置（關掉 App 再開也不用整份重讀），同一個月內 12 小時有效；
+// 換月份、欄位對不上、或分頁讀失敗時自動整份重讀。快讀時名單另外讀（一個小請求，和資料一起並行），新加的人照樣讀得到
+const LS_LAY='erCommission_lay', LAY_TTL_LS=12*60*60*1000;
+const ymNow=()=>{ const d=new Date(); return d.getFullYear()*100+d.getMonth(); };
+let _lay=(()=>{ try{ const v=JSON.parse(localStorage.getItem(LS_LAY)||'null'); return v&&v.ym===ymNow()&&Date.now()-v.at<LAY_TTL_LS?v:null; }catch(e){ return null; } })();
+function saveLay(){ try{ if(_lay) localStorage.setItem(LS_LAY,JSON.stringify(_lay)); else localStorage.removeItem(LS_LAY); }catch(e){} }
 async function fetchSheet(url,full){
   const id=sheetId(url); if(!id) throw new Error('試算表網址格式不對');
-  const enc=encodeURIComponent, now=Date.now(), quick=!full&&_lay&&_lay.id===id&&now-_lay.at<LAY_TTL;
+  const enc=encodeURIComponent, now=Date.now(), quick=!full&&_lay&&_lay.id===id&&_lay.ym===ymNow()&&now-_lay.at<LAY_TTL_LS;
+  const rosterP=quick?fetchRosterCol(id).catch(()=>null):null;
   const lay=quick?_lay.lay:await sheetLayout(id);
   let jobs=lay.jobs;
   if(quick){ const mo=new Date().getMonth(), want=new Set([..._lay.real,`${mo+1}月`,`${(mo+1)%12+1}月`]); jobs=jobs.map(j=>j&&want.has(j.tab)?j:null); }
   const datas=await Promise.all(jobs.map(j=>j?gviz(id,`sheet=${enc(j.tab)}&tq=${enc('select '+j.pick.join(','))}`).catch(e=>({err:e})):null));
   // 表頭與資料之間有人插欄／搬欄，或某分頁讀失敗 → 整次作廢、保留舊資料（下次再讀）
   const bad=datas.find((d,i)=>jobs[i]&&d&&(d.err||!d.table||d.table.cols.map(c=>normLabel(c.label)).join('|')!==jobs[i].labels.join('|')));
-  if(bad){ _lay=null; if(quick&&!bad.err) return fetchSheet(url,true); throw bad.err||new Error('試算表欄位剛好有變動，請再按一次更新'); }
+  if(bad){ _lay=null; saveLay(); if(quick&&!bad.err) return fetchSheet(url,true); throw bad.err||new Error('試算表欄位剛好有變動，請再按一次更新'); }
   // 同內容的回應只算一次；優先留「分頁月份＝多數列日期月份」的那份（其餘是不存在分頁回的第一頁）
   const groups={};
   datas.forEach((d,i)=>{
@@ -952,7 +957,9 @@ async function fetchSheet(url,full){
   //  ・好幾個分頁都回這份、又沒有一頁月份對得上 → 無法判斷是哪個月，不計、出提醒
   const gs=Object.values(groups), goodK={};
   gs.forEach(g=>{ if(g.good) g.rows.forEach(r=>goodK[r.k]=(goodK[r.k]||0)+1); });
-  const acc={months:{},extra:{},undated:0,mismatch:0,dropped:0,noQty:{},roster:lay.roster}, real=[];
+  let roster=lay.roster;
+  if(rosterP){ const colA=await rosterP; if(colA&&colA.length){ roster=parseRoster(colA); lay.roster=roster; } }
+  const acc={months:{},extra:{},undated:0,mismatch:0,dropped:0,noQty:{},roster}, real=[];
   gs.forEach(g=>{
     if(g.domM!=null&&!g.good){
       const left={...goodK}; let hit=0;
@@ -962,7 +969,10 @@ async function fetchSheet(url,full){
     }
     addRows(acc,g.rows.concat(g.blank),g.tabM,g.tabY); g.extra.forEach(l=>acc.extra[l]=1); real.push(g.tab);
   });
-  if(!quick) _lay={id,at:now,lay,real};
+  if(quick){
+    // 快讀時原本有資料的分頁沒讀到（例如分頁被改名封存）→ 整份重讀，免得少算一個月
+    if(_lay.real.some(t=>!real.includes(t))){ _lay=null; saveLay(); return fetchSheet(url,true); }
+  }else{ _lay={id,at:now,ym:ymNow(),lay,real}; saveLay(); }
   return acc;
 }
 // ---------- 庫存（2026-11-20） ----------
@@ -1304,10 +1314,13 @@ async function refresh(silent,full){
   if(!url){ if(!silent){ $('card-cfg').open=true; alert('還沒設定試算表網址，請到最下方「其他設定」貼上。'); } renderStatus(); return; }
   busy=true; renderStatus();
   try{
-    const r=mergeResult(await fetchSheet(url,full||!silent),'sheet');   // 按「更新」＝整份重讀；自動的只讀有資料的分頁
+    // 2026-12-19 加速：試算表、庫存、鎖定狀態三件事同時讀（原本一件讀完才讀下一件）；
+    // 按「更新」也走快讀（欄位有變、換月份、分頁被改名時會自動整份重讀）
+    const icP=VIEW?Promise.resolve(false):refreshInv(url).catch(()=>false);   // 庫存（只有主任頁）；讀失敗不影響點數
+    const lcP=VIEW?Promise.resolve(false):refreshLocks();                      // 哪幾個月鎖住了（只有主任頁）
+    const r=mergeResult(await fetchSheet(url,full),'sheet');
     fail=null; _sheetLoaded=true; if(r.delta) delta={txt:r.delta,at:Date.now()};
-    const ic=VIEW?false:await refreshInv(url);   // 庫存（只有主任頁）；讀失敗不影響點數
-    const lc=VIEW?false:await refreshLocks();    // 哪幾個月鎖住了（只有主任頁）
+    const [ic,lc]=await Promise.all([icP,lcP]);
     const pc=VIEW?false:applyPatches();          // 名單讀到之後才能套的一次性調整
     if(pc) saveState();
     busy=false;
