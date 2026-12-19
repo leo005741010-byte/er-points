@@ -1786,7 +1786,7 @@ const MTD={
   rebate:(k,d)=>mtdSum(k,d,(r,c,live)=>rowVal(r,c,live,'cost')-['doc','promo','pool','fund'].reduce((t,f)=>t+rowVal(r,c,live,f),0)),
   myamt:(k,d)=>{ const x=CUM.myamt(k); return x.cum[Math.min(d,x.ds.D)]; },
   myunits:(k,d)=>{ const n=viewInfo?viewInfo.name:'', f=isDocView()?'doc':'np'; return mtdSum(k,d,r=>r[f]===n?sumVals(r.it):0); },
-  mysales:(k,d)=>{ const n=viewInfo?viewInfo.name:''; return mtdSum(k,d,(r,c,live)=>r.doc===n?rowVal(r,c,live,'price'):0); },
+  mysales:(k,d)=>{ const n=viewInfo?viewInfo.name:'', f=isDocView()?'doc':'np'; return mtdSum(k,d,(r,c,live)=>r[f]===n?rowVal(r,c,live,'price'):0); },   // 專師：自己是主要的那幾筆
 };
 // 這個月還沒過完時的比較基準＝上個月同期。回傳 {pv,est}；不是當月、或這個指標不能逐日累計時回 null（照舊比整個上個月）
 function prevSamePeriod(m,key){
@@ -3431,6 +3431,9 @@ function renderMe(ks){
     ${tl.length?`<div class="tiles">${tl.map(b=>(b?`<div class="tile clk" data-act="trend" data-m="${esc('myb:'+b)}" role="button"><span class="tg">📈</span>`:'<div class="tile">')+
       `<div class="l">${esc(bName(b))}點數</div><div class="v">${fmt(bb[b]||0)}</div>${b?`<div class="s">${vsPrevHtml('myb:'+b,cur)}</div>`:''}<div class="s">${doc?`${bUnits(b)} 件`:nei&&xsOn(b)?`一個月固定 ${fmt(X.amt)}`:`主要 ${fmt(bPromo(b))}＋平分 ${fmt(bSh(b))}`}</div></div>`).join('')}</div>`:''}
     ${doc?'':`<div class="tiles">
+      ${noP?`<div class="tile" style="grid-column:1/-1"><div class="l">我的品項總點數</div><div class="v">—</div><div class="s">主任那邊還沒更新品項點數</div></div>`
+        :`<div class="tile clk" data-act="trend" data-m="mysales" role="button" style="grid-column:1/-1"><span class="tg">📈</span><div class="l">我的品項總點數</div><div class="v">${fmt(p.sales||0)}</div>
+        <div class="s">${vsPrevHtml('mysales',cur)}</div><div class="s">我是主要的各品項件數 × 品項點數</div></div>`}
       <div class="tile" style="grid-column:1/-1"><div class="l">池子占比</div><div class="v">${pct==null?'—':pct.toFixed(1)+'%'}</div>
       <div class="s">我的點數 ÷ 全體專師的點數</div><div class="bar"><span style="width:${pct==null?0:Math.min(100,pct)}%"></span></div></div></div>`}
     ${mixCard('我的點數的組成',(doc?[]:bl.length?bl.map((b,i)=>({label:nei&&xsOn(b)?`${bName(b)}（一個月固定）`:`平分（${bName(b)}）`,note:'',v:bSh(b),c:['#9aa7b8','#c9d1db','#6f7d8e'][i%3]}))
