@@ -340,7 +340,7 @@ if(location.protocol==='file:'||/^(localhost|127\.0\.0\.1)$/.test(location.hostn
 // 只下載 序／日期／品項數量／專師／醫師 欄，其他欄位不下載、不儲存。
 // ============================================================
 const LS='erCommission_v1';
-const APP_VER='2026.12.19a';
+const APP_VER='2026.12.19b';
 const PUBLIC_URL='https://leo005741010-byte.github.io/er-points/';   // 本機檔（file://）產生連結時用
 // ---- 個人查看模式 ----
 // 專師用的入口是 me.html（它載入這同一份程式、但先設 window.VIEW_ONLY）：只顯示本人的點數，
@@ -3912,16 +3912,16 @@ async function checkVersion(){
   }catch(e){}
 }
 setInterval(()=>{ if(document.visibilityState==='visible') checkVersion(); },10*60*1000);
-// 回到視窗超過 1 分鐘沒讀過就補讀；開著時每 5 分鐘讀一次
+// 回到視窗超過 30 秒沒讀過就補讀；開著時每 30 秒讀一次（2026-12-19：原本 5 分鐘，同仁填寫／刪除後庫存要很久才變；快讀後一次只有幾個小請求）
 document.addEventListener('visibilitychange',()=>{
   if(document.visibilityState!=='visible') return;
   checkVersion();
   if(VIEW) loadView();
-  if(Date.now()-(Date.parse(state.data.checked||0)||0)>60000) refresh(true);
+  if(Date.now()-(Date.parse(state.data.checked||0)||0)>30000) refresh(true);
   if(sync) syncNow();
 });
 setInterval(()=>{ if(sync&&document.visibilityState==='visible') syncNow(); },60*1000);
-setInterval(()=>{ if(document.visibilityState==='visible') refresh(true); },5*60*1000);
+setInterval(()=>{ if(document.visibilityState==='visible') refresh(true); },30*1000);
 
 lockInit();   // 先決定要不要鎖住，再畫內容（畫出來的點數不會先閃一下）
 if(VIEW){
