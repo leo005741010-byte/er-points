@@ -2613,12 +2613,22 @@ function renderGj(){
       <label>日期 <input type="date" id="gu-at" value="${today()}"></label>
       <label>備註 <input type="text" id="gu-note" style="width:160px" placeholder="例：買什麼、給誰"></label>
       <button class="btn" data-act="gu-add">記下</button></div>`+
-    (L.length?`<div class="tw" style="margin-top:12px"><table><thead><tr><th class="l">日期</th><th class="l">用途</th><th>點數</th><th class="l">備註</th><th></th></tr></thead><tbody>`+
-      L.map(x=>`<tr><td class="l">${esc(shortDate(x.at)||x.at)}</td><td class="l" style="white-space:normal">${esc(GU_KIND[x.kind]||'其他')}${x.auto?`・${esc(x.name)}<div class="mut" style="font-size:12px">自動</div>`:''}</td><td class="n">${fmt(x.amt)}</td><td class="l" style="white-space:normal">${esc(x.note||'')}</td>`+
-        `<td class="n">${x.auto?'':`<button class="btn mini ghost" data-act="gu-del" data-id="${esc(x.id)}">刪除</button>`}</td></tr>`).join('')+
-      `<tr class="tot"><td class="l">合計</td><td></td><td class="n">${neg(usedA)}</td><td></td><td></td></tr></tbody></table></div>`+
+    (L.length?guMonths(L)+
       (G.auto?'<div class="mut" style="margin-top:6px;font-size:13px">「給內科NP（自動）」是確認給內科專師時自動帶進來的（一個月固定裡從公積出的那一部分）；確認時公積就已經扣了，不會再扣一次。取消那筆確認，這一列就會跟著不見。</div>':'')
     :'<div class="mut" style="margin-top:10px">還沒有用過公積。</div>');
+}
+// 紀錄照月份分小分類（2026-12-19 主任：筆數多了頁面太長）：每個月一塊、標題列出那個月合計，只有最新的月份預設展開；
+// 同一個月的「給內科NP（自動）」併成一列（列出姓名），手動記的一筆一列
+function guMonths(L){
+  const M={}; L.forEach(x=>{ const mk=x.auto?x.k:(/^(\d{4})-(\d{2})/.test(x.at||'')?`${+x.at.slice(0,4)-1911}-${x.at.slice(5,7)}`:''); (M[mk]||(M[mk]=[])).push(x); });
+  return Object.keys(M).sort().reverse().map((mk,i)=>{ const xs=M[mk], A=xs.filter(x=>x.auto), H=xs.filter(x=>!x.auto), sid='gu:'+mk, tot=xs.reduce((t,x)=>t+x.amt,0);
+    const open=ui[sid]===undefined?i===0:isOpen(sid);
+    const rows=(A.length?[`<tr><td class="l">${esc(shortDate(A.map(x=>x.at).sort().pop())||'')}</td><td class="l" style="white-space:normal">給內科NP<div class="mut" style="font-size:12px">自動・${A.length} 位</div></td><td class="n">${fmt(A.reduce((t,x)=>t+x.amt,0))}</td>`+
+        `<td class="l" style="white-space:normal">${A.map(x=>esc(x.name)).join('、')}</td><td></td></tr>`]:[])
+      .concat(H.map(x=>`<tr><td class="l">${esc(shortDate(x.at)||x.at)}</td><td class="l">${esc(GU_KIND[x.kind]||'其他')}</td><td class="n">${fmt(x.amt)}</td><td class="l" style="white-space:normal">${esc(x.note||'')}</td>`+
+        `<td class="n"><button class="btn mini ghost" data-act="gu-del" data-id="${esc(x.id)}">刪除</button></td></tr>`));
+    return `<details class="sub" data-sec="${esc(sid)}"${open?' open':''}><summary><span>${mk?keyLabel(mk):'沒有日期'}</span><span class="sum-amt">${fmt(tot)}・${rows.length} 筆</span></summary>`+
+      `<div class="tw"><table><thead><tr><th class="l">日期</th><th class="l">用途</th><th>點數</th><th class="l">備註</th><th></th></tr></thead><tbody>${rows.join('')}</tbody></table></div></details>`; }).join('');
 }
 function guKind(k){ guKindSel=GU_KIND[k]?k:'other'; const a=$('gu-amt'); if(a&&(!a.value||Object.values(GU_DEF).includes(Number(a.value)))) a.value=GU_DEF[guKindSel]||''; }
 function guAdd(){
