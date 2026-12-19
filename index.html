@@ -1449,6 +1449,7 @@ function renderMonth(){
   const pids=monthPids(c);
   const dTot=docs.reduce((s,p)=>s+p.amt,0), nTot=nps.reduce((s,p)=>s+p.amt,0), promoTot=nps.reduce((s,p)=>s+p.promo,0);
   setHdr(keyLabel(cur)+' 點數','',lockHtml(cur));
+  if(!VIEW&&!npOrder[cur]) loadNpOrder(cur);   // 換到還沒讀過的月份：讀那個月專師班表的順序（配色用）
   let h='';
   const w=monthWarnings(c,list);
   if(w.length) h+=`<div class="note warn"><ul>${w.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`;
@@ -1641,8 +1642,13 @@ function mixHtml(parts){
 function mixCard(title,parts,right){ const h=mixHtml(parts); return h?`<div class="card"><h2>${title}${right?`<span class="r" style="font-size:14px;font-weight:600;color:var(--mut)">${right}</span>`:''}</h2>${h}</div>`:''; }
 // 人的顏色：同一個人在各張占比圖用同一個顏色（照試算表名單的順序配；不在名單上的用姓名算一個固定的）
 const PCOLOR=['#1a4a7a','#ed7d31','#2e9e6b','#5b9bd5','#8e6bb5','#c9a34a','#4fb3bf','#d16a8a','#6b8e23','#b5651d','#708090','#e2574c'];
+// 2026-12-19 主任：醫師、專師的顏色跟「天晟急診班表」一樣——醫師用班表醫師設定裡的顏色（loadSched 一起讀回來），
+// 專師用班表「專師班表」那一頁的配色（那個月專師試算表由上往下的順序配 NP_COLORS，loadNpOrder 讀）；讀不到才用下面原本的配法
+const NP_COLORS=['#d81b60','#8e24aa','#1e88e5','#00897b','#2e7d32','#ef6c00','#6d4c41','#3949ab','#9e9d24','#546e7a'];   // 跟班表同一組
 function personColor(role,name){
   if(!name) return '#b8c2cc';
+  if(role==='d'&&schedHrs&&schedHrs.col&&schedHrs.col[name]) return schedHrs.col[name];
+  if(role!=='d'){ const L=npOrder[cur]; const j=L?L.indexOf(name):-1; if(j>=0) return NP_COLORS[j%NP_COLORS.length]; }
   const list=(role==='d'?state.data.roster.doc:state.data.roster.np)||[]; let i=list.indexOf(name);
   if(i<0) i=list.length+[...name].reduce((t,ch)=>t+ch.charCodeAt(0),0);
   return PCOLOR[i%PCOLOR.length];
@@ -2791,9 +2797,9 @@ async function loadSched(force){
     const ad=k=>`${+k.split('-')[0]+1911}-${k.split('-')[1]}`;
     const q=`&orderBy=%22%24key%22&startAt=%22${ad(ks[0])}-01%22&endAt=%22${ad(ks[ks.length-1])}-31%22`;   // 只拿有資料的那幾個月
     await idToken();   // 先把登入拿好，下面幾個同時發的請求才不會各自去登入、互相把對方的憑證換掉
-    const [days,docs,hol,ms,dsp,hsp,bal]=await Promise.all([schedGet('schedule',q),schedGet('doctors'),schedGet('holidays'),
-      schedGet('monthSplit'),schedGet('defaultSplit'),schedGet('holidaySplit'),schedGet('splitBalance')]);
-    const byId={}; Object.values(docs||{}).forEach(d=>{ if(d&&d.id) byId[d.id]=normName(d.name); });
+    const [days,docs,hol,ms,dsp,hsp,bal,nps]=await Promise.all([schedGet('schedule',q),schedGet('doctors'),schedGet('holidays'),
+      schedGet('monthSplit'),schedGet('defaultSplit'),schedGet('holidaySplit'),schedGet('splitBalance'),schedGet('npSheet').catch(()=>'')]);
+    const byId={}, col={}; Object.values(docs||{}).forEach(d=>{ if(d&&d.id){ byId[d.id]=normName(d.name); if(/^#[0-9a-f]{6}$/i.test(d.color||'')) col[normName(d.name)]=d.color; } });   // col＝班表上每位醫師的顏色
     const cfg={monthSplit:ms||{},defaultSplit:dsp,holidaySplit:hsp,splitBalance:bal}, H=new Set(Object.values(hol||{})), m={};
     ks.forEach(k=>{ m[k]={}; });
     Object.keys(days||{}).forEach(ds=>{ const pp=ds.split('-'), k=`${+pp[0]-1911}-${pp[1]}`; if(!m[k]) return;
@@ -2801,12 +2807,55 @@ async function loadSched(force){
       Object.keys(o).forEach(id=>{ const n=byId[id]; if(n&&o[id]) (m[k][n]||(m[k][n]=[])).push([+pp[2],o[id]]); }); });
     let names=[...new Set(Object.values(byId))];
     if(VIEW){ const me=viewInfo.name; names=names.filter(n=>n===me); Object.keys(m).forEach(k=>{ m[k]=m[k][me]?{[me]:m[k][me]}:{}; }); }   // 個人頁只留本人的
-    const old=schedHrs&&stable([schedHrs.names,schedHrs.m]);
-    schedHrs={at:Date.now(),names,m};
+    const old=schedHrs&&stable([schedHrs.names,schedHrs.m,schedHrs.col]);
+    schedHrs={at:Date.now(),names,m,col,npSheet:typeof nps==='string'?nps:''};
     if(!VIEW){ try{ localStorage.setItem(LS_SCHED,JSON.stringify(schedHrs)); }catch(e){} }
     _schedBusy=false; _schedTry=0;
-    if(old!==stable([names,m])) renderAll();
+    if(old!==stable([names,m,col])) renderAll();
+    if(!VIEW) loadNpOrder(cur||ks[ks.length-1]);
   }catch(e){ _schedBusy=false; if(++_schedTry<=3) setTimeout(()=>loadSched(force),20000); }   // 沒讀到：隔一下再試，最多三次（之後跟著每次更新再試）
+}
+// ---------- 專師班表的順序（只為了配顏色跟班表一樣）----------
+// 跟班表一樣用 gviz JSONP 讀專師試算表的「N月」分頁：程式內建的年度表＋班表雲端設定的 npSheet，新的在前，找到年月對得上的就用
+const NP_BUILTIN_SHEETS=['1MeVPDvAGYZlv1bsyf3cG6VrfUw8mTAWfgHxfh0GTT70'], LS_NPC='erCommission_npOrder';
+let npOrder={}, _npBusy={}, _npSeq=0;   // npOrder：'115-12'→[那個月專師班表上由上往下的姓名]
+try{ if(!VIEW) npOrder=JSON.parse(localStorage.getItem(LS_NPC)||'{}')||{}; }catch(e){}
+function npJsonp(sid,sheet,headers){
+  return new Promise((res,rej)=>{
+    const cb='__npc'+(++_npSeq)+'_'+Date.now().toString(36), sc=document.createElement('script'); let done=false;
+    const fin=()=>{ done=true; clearTimeout(t); window[cb]=function(){}; sc.remove(); };
+    const t=setTimeout(()=>{ if(!done){ fin(); rej(new Error('timeout')); } },15000);
+    window[cb]=j=>{ if(done) return; fin(); res(j); }; sc.onerror=()=>{ if(!done){ fin(); rej(new Error('network')); } };
+    sc.src=`https://docs.google.com/spreadsheets/d/${encodeURIComponent(sid)}/gviz/tq?tqx=out:json;responseHandler:${cb}&headers=${headers||0}&sheet=${encodeURIComponent(sheet)}&_=${Date.now()}`;
+    document.head.appendChild(sc);
+  });
+}
+const npCells=j=>((j&&j.table&&j.table.rows)||[]).map(r=>((r&&r.c)||[]).map(c=>{ if(!c) return ''; const v=c.f!=null?c.f:c.v; return v==null?'':String(v).trim(); }));
+async function npRows(sid,m){
+  const sheet=`${m}月`, j=await npJsonp(sid,sheet,0); if(!j||j.status!=='ok'||!j.table) throw new Error('denied');
+  const rows=npCells(j), bt=((j.table.cols||[])[1]||{}).type, mr=rows.findIndex(r=>r[0]==='月');
+  if(bt&&bt!=='string'&&mr>=0){ const j2=await npJsonp(sid,sheet,mr+1);   // B 欄被猜成數字欄、姓名變空白：換表頭再讀一次（同班表）
+    if(j2&&j2.status==='ok'&&j2.table) npCells(j2).forEach((r,i)=>{ const t=rows[mr+1+i]; if(t&&r[0]===t[0]) t[1]=r[1]||''; }); }
+  return rows;
+}
+function npNames(rows,y,m){
+  const yr=rows.findIndex(r=>r[0]==='年'), mr=rows.findIndex(r=>r[0]==='月'); if(yr<0||mr<0) return null;
+  if(parseInt(rows[yr][1])!==y||parseInt(rows[mr][1])!==m) return null;
+  const nd=new Date(y,m,0).getDate(), cols=[]; rows[yr].forEach((v,c)=>{ if(c>=2&&/^\d{1,2}$/.test(v)&&+v>=1&&+v<=nd) cols.push(c); });
+  const out=[];
+  for(let r=Math.max(yr,mr)+1;r<rows.length;r++){ const row=rows[r], nm=normName(row[1]||'');
+    if((row[0]!=='內'&&row[0]!=='外')||!nm||!cols.some(c=>row[c])) continue;   // 這個月整列空白的不算（同班表）
+    if(!out.includes(nm)) out.push(nm); }
+  return out;
+}
+async function loadNpOrder(k){
+  if(VIEW||!k||_npBusy[k]) return; _npBusy[k]=true;
+  const own=String((schedHrs&&schedHrs.npSheet)||'').split(/[\s,]+/).filter(Boolean), ids=NP_BUILTIN_SHEETS.filter(x=>!own.includes(x)).concat(own);
+  const y=+k.split('-')[0]+1911, m=+k.split('-')[1];
+  try{
+    for(const id of ids){ let L=null; try{ L=npNames(await npRows(id,m),y,m); }catch(e){ continue; }
+      if(L&&L.length){ if(stable(npOrder[k])!==stable(L)){ npOrder[k]=L; try{ localStorage.setItem(LS_NPC,JSON.stringify(npOrder)); }catch(e){} renderAll(); } break; } }
+  }finally{ delete _npBusy[k]; }
 }
 // 某位醫師某個月的上班時數：當月只算到今天（含今天的班）。班表上沒有這個人、或還沒讀到班表時回 null
 function docHours(name,key){
