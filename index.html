@@ -50,6 +50,14 @@ header.top{background:var(--navy);color:#fff;position:sticky;top:0;z-index:20;bo
 header.top .wrap{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding-top:10px;padding-bottom:10px}
 header.top h1{font-size:19px;margin:0;font-weight:700;letter-spacing:.5px}
 header.top h1 .sub{font-size:12.5px;font-weight:400;opacity:.75;margin-left:8px}
+/* 2026-12-19 主任：月份標題併進最上面那條（主任頁、個人頁都一樣） */
+header.top .wrap{flex-wrap:nowrap}
+header.top .hm{font-size:16px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+header.top .hm small{font-size:13px;font-weight:400;opacity:.8;margin-left:6px}
+header.top .hr{margin-left:auto;display:flex;gap:6px;align-items:center;flex:none}
+header.top .hr .r{margin-left:0}
+header.top .hr .btn.ghost{color:#fff}
+header.top.hasm h1 .sub{display:none}
 .status{font-size:12.5px}
 main.wrap{padding-top:16px;padding-bottom:calc(96px + env(safe-area-inset-bottom))}
 .foot{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;color:var(--mut);margin-top:2px}
@@ -299,7 +307,7 @@ pre.rule{background:#0f2238;color:#e8f0fa;border-radius:8px;padding:10px 12px;fo
 </head>
 <body>
 <header class="top"><div class="wrap">
-  <h1>急診點數<span class="sub">每月統計・確認註記</span></h1>
+  <h1>急診點數<span class="sub">每月統計・確認註記</span></h1><span id="hdr-m" class="hm"></span><span id="hdr-r" class="hr"></span>
 </div></header>
 
 <main class="wrap">
@@ -1220,6 +1228,11 @@ async function setLock(k,lock){
   catch(e){ alert((lock?'鎖住':'解鎖')+'沒有成功：'+((e&&e.message)||e)); }
   lockBusy=false; renderAll();
 }
+// 最上面那條：App 名稱後面接月份（＋個人頁的姓名）、右邊放鎖住按鈕；沒月份就清掉
+function setHdr(m,sub,right){
+  const hm=$('hdr-m'), hr=$('hdr-r'), hd=document.querySelector('header.top'); if(!hm||!hr) return;
+  hm.innerHTML=m?esc(m)+(sub?`<small>${esc(sub)}</small>`:''):''; hr.innerHTML=right||''; hd.classList.toggle('hasm',!!m);
+}
 function lockHtml(k){
   if(VIEW||!lockCfg()||!k) return '';
   if(lockBusy) return '<span class="r"><span class="tag">處理中…</span></span>';
@@ -1429,13 +1442,14 @@ function setupHtml(){
 function renderMonth(){
   const top=$('month-top'), el=$('month-view');
   if(!cur){
-    top.innerHTML=setupHtml(); el.innerHTML=''; return;
+    setHdr('','',''); top.innerHTML=setupHtml(); el.innerHTML=''; return;
   }
   const c=calcMonth(cur), list=people(c), ca=cumAll();
   const docs=list.filter(p=>p.role==='d'), nps=list.filter(p=>p.role==='n'), fp=list.find(p=>p.role==='f');
   const pids=monthPids(c);
   const dTot=docs.reduce((s,p)=>s+p.amt,0), nTot=nps.reduce((s,p)=>s+p.amt,0), promoTot=nps.reduce((s,p)=>s+p.promo,0);
-  let h=`<div class="mhead"><h2>${keyLabel(cur)} 點數</h2>${lockHtml(cur)}</div>`;
+  setHdr(keyLabel(cur)+' 點數','',lockHtml(cur));
+  let h='';
   const w=monthWarnings(c,list);
   if(w.length) h+=`<div class="note warn"><ul>${w.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`;
   // 品項概況：總點數＝各品項件數×品項點數；筆數＝有品項的紀錄數
@@ -3501,7 +3515,8 @@ function renderMe(ks){
     :(p.amt?'<span class="tag no">尚未確認</span>':'<span class="mut">—</span>');
   const me=cur===todayKey()?todayMine(name):null;
   const npTot=people(c).filter(x=>x.role==='n').reduce((t,x)=>t+x.amt,0), pct=npTot?p.amt/npTot*100:null;   // 池子占比（專師頁才有）
-  top.innerHTML=`<div class="mhead"><h2>${keyLabel(cur)}</h2><span class="mut">${esc(name)}</span></div>
+  setHdr(keyLabel(cur),name,'');
+  top.innerHTML=`
     ${me?`<button class="today" data-act="today"><span class="tl">今日增加<small>${me.t.md}</small></span><span class="tv">${fmt(me.total)}<small> 點</small></span>
       <span class="tr">${doc?`${me.rows.length} 筆`:`主要 ${fmt(me.promo)}＋平分 ${fmt(me.share)}`}　看明細 ›</span></button>`:''}
     <div class="tiles sales">
