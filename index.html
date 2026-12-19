@@ -306,6 +306,7 @@ pre.rule{background:#0f2238;color:#e8f0fa;border-radius:8px;padding:10px 12px;fo
   <div id="month-top"></div>
   <div id="inv-view"></div>
   <div id="month-view"></div>
+  <details class="card" id="card-gj" data-sec="gj"><summary>💰 公積管理</summary><div id="gj-view"></div></details>
   <details class="card" id="card-rates" data-sec="rates"><summary>✏ 每件點數（可直接修改）</summary><div id="rates-view"></div></details>
   <details class="card" id="card-cfg"><summary>⚙ 其他設定：密碼／雲端同步／試算表網址／備份</summary><div id="cfg-view"></div></details>
   <div class="foot"><span class="status" id="status"></span><span class="status" id="sync-st" data-act="goto-sync"></span>
@@ -434,6 +435,7 @@ function normState(s){
   s.cfg.big=s.cfg.big||{on:true,min:5000,t:0};   // 單筆通知：on＝要不要發、min＝單筆品項點數的門檻（主任端設定，會同步、也會帶進個人連結）
   s.led=s.led||{};   // 累積點數的確認紀錄（醫師 'd|姓名'、專師 'n|姓名'）{id:{pk,amt,b:{廠牌:點數},at,note,t}｜{del:1,t}}，見 cumAll()（b 是 2026-12-03 起才有、專師 2026-12-04 起才有）
   s.cfg.xs=s.cfg.xs||{};   // 內科專師每月固定的點數 {'115-12':{amt:每位,sub:其中從平分扣的,d:從幾號起,t}｜{del:1,t}}，見 xsFor()
+  s.gu=s.gu||{};     // 公積管理：公積的用途（回撥、買東西、給內科NP…）{id:{at:那天,kind,amt,note,t}｜{del:1,t}}，見 guList()／gjNow()（2026-12-19 主任）
   s.rv=s.rv||{};     // 廠牌管理卡：廠牌給的點數 {id:{b:廠牌,k:'115-11',at:收到那天,amt,to:算到幾號,note,t}｜{del:1,t}}，見 mgrBase()
   s.data=s.data||{}; s.data.months=s.data.months||{}; s.data.extra=s.data.extra||{};
   s.data.roster=s.data.roster||{}; s.data.roster.np=s.data.roster.np||[]; s.data.roster.doc=s.data.roster.doc||[];
@@ -1327,7 +1329,7 @@ function renderAll(){
   // 還沒有任何月份資料（新裝置）時先不顯示點數表，免得一堆 0 讓人誤會（年度總覽 2026-12-13 主任說不用了，拿掉）
   $('card-rates').style.display=cur?'':'none';
   const st={}, ca=cumAll(), stat=k=>st[k]||(st[k]=monthStat(k,ca).state);
-  renderAlerts(); renderStatus(); renderMonth(); renderInv(); renderRates(); renderCfg();
+  renderAlerts(); renderStatus(); renderMonth(); renderInv(); renderGj(); renderRates(); renderCfg();
   schedCf();   // 給到哪天有變就傳給試算表
   renderMonthBar(ks,stat,'<span><i class="done"></i>全部確認</span><span><i class="part"></i>確認一部分</span><span><i class="none"></i>還沒確認</span>');
 }
@@ -1451,8 +1453,8 @@ function renderMonth(){
   // 2026-12-12 主任：這一排只留公積點數——總點數、各廠牌總點數、各廠牌給的點數、還沒確認拿掉
   // （給的點數在各廠牌管理卡記；每個人還沒確認的在醫師管理、專師管理）
   const GJ=gjNow(ca), gjL=GJ.L, gjT=GJ.bal;
-  const gjTile=gjL.length?`<div class="tile clk${gjT<0?' due':''}" data-act="trend" data-m="gj" role="button"><span class="tg">📈</span><div class="l">公積點數</div><div class="v">${fmt(gjT)}</div>`+
-      `<div class="s">${gjL.map(x=>`${esc(bLabel(x.b))} ${fmt(x.bal)}`).join('・')}</div></div>`
+  const gjTile=gjL.length||GJ.used?`<div class="tile clk${gjT<0?' due':''}" data-act="trend" data-m="gj" role="button"><span class="tg">📈</span><div class="l">公積點數</div><div class="v">${fmt(gjT)}</div>`+
+      `<div class="s">${gjL.map(x=>`${esc(bLabel(x.b))} ${fmt(x.bal)}`).concat(GJ.used?[`已用 ${fmt(GJ.used)}`]:[]).join('・')}</div></div>`
     :`<div class="tile"><div class="l">公積點數</div><div class="v mut">—</div><div class="s">還沒記給的點數</div></div>`;
   // 各廠牌的品項總點數（每件點數表有選廠牌才有）：緊接在大磚下面；公積點數接在最後一個廠牌右邊（2026-12-14 主任）
   ensureBrandTrend();
@@ -1845,11 +1847,13 @@ function showTrend(m){
       const mh=mixHtml(M.rv.map((x,i)=>({label:`${shortDate(x.at)||x.at} 收到`,note:`算到 ${mdTxt(cur,x.to||M.D)}${x.note?'・'+x.note:''}`,v:Number(x.amt)||0,c:PCOLOR[i%PCOLOR.length]})));
       return mh?`<div class="cumh">${keyLabel(cur)}・每一筆</div>${mh}`:''; })():'')+
     // 公積點數（各廠牌合併，2026-12-04 起只有主畫面這一塊）：到現在各廠牌給的全部－確認的全部（可能是負的，所以用表不用橫條）
-    (m==='gj'&&!VIEW?(()=>{ const G=gjNow(); if(!G.L.length) return '';
+    (m==='gj'&&!VIEW?(()=>{ const G=gjNow(); if(!G.L.length&&!G.used) return '';
       const neg=v=>v<0?`<span class="bad">${fmt(v)}</span>`:fmt(v);
       return `<div class="cumh">到現在・各廠牌</div><div class="tw"><table><thead><tr><th class="l">廠牌</th><th>給的</th><th>確認的</th><th>公積點數</th></tr></thead><tbody>`+
         G.L.map(z=>`<tr><td class="l"><b>${esc(bLabel(z.b))}</b></td><td class="n">${fmt(z.giv)}</td><td class="n">${fmt(z.conf)}</td><td class="amt">${neg(z.bal)}</td></tr>`).join('')+
-        `<tr class="tot"><td class="l">合計</td><td class="n">${fmt(G.L.reduce((t,z)=>t+z.giv,0))}</td><td class="n">${fmt(G.L.reduce((t,z)=>t+z.conf,0))}</td><td class="amt">${neg(G.bal)}</td></tr></tbody></table></div>`; })():'');
+        `<tr class="tot"><td class="l">合計</td><td class="n">${fmt(G.L.reduce((t,z)=>t+z.giv,0))}</td><td class="n">${fmt(G.L.reduce((t,z)=>t+z.conf,0))}</td><td class="amt">${neg(G.raw)}</td></tr>`+
+        (G.used?`<tr><td class="l">公積管理用掉</td><td></td><td></td><td class="amt">${neg(-G.used)}</td></tr><tr class="tot"><td class="l">剩下</td><td></td><td></td><td class="amt">${neg(G.bal)}</td></tr>`:'')+
+        `</tbody></table></div>`; })():'');
   $('dlg').innerHTML=`<h2>${T.title}${cumH?'':'・逐月趨勢'}<button class="btn mini ghost" data-act="close">關閉</button></h2>
     ${whoH}${cumH}${pts.length?lineSvg(pts,cur):'<div class="empty">還沒有資料</div>'}
     <div class="tw"><table><thead><tr><th class="l">月份</th><th>${T.title}</th><th>較上月</th></tr></thead><tbody>`+
@@ -2395,17 +2399,19 @@ function gjNow(ca){
     if(hasB) Object.keys(x.pB||{}).forEach(b=>{ c[b]=(c[b]||0)+(x.pB[b]||0); }); else c['']=(c['']||0)+x.paid; });
   const L=[...new Set([...Object.keys(g),...Object.keys(c)])].sort(brandSort)
     .map(b=>({b,giv:g[b]||0,conf:c[b]||0,bal:Math.round((g[b]||0)-(c[b]||0))})).filter(z=>z.giv||z.conf);
-  return {L,bal:L.reduce((t,z)=>t+z.bal,0)};
+  const raw=L.reduce((t,z)=>t+z.bal,0), used=guList().reduce((t,x)=>t+x.amt,0);
+  return {L,raw,used,bal:raw-used};   // bal＝扣掉公積管理用掉的（回撥、買東西、給內科NP…）以後剩下的
 }
 // 折線圖：每個月底的公積點數＝到那個月底收到的給的點數（收到那天）－到那個月底的確認（確認日）；最新的月份＝gjNow（跟磚一樣）
 function gjAt(k){
   const ks=allKeys().filter(m=>state.data.months[m]);
-  if(k===ks[ks.length-1]){ const G=gjNow(); return G.L.length?G.bal:null; }
+  if(k===ks[ks.length-1]){ const G=gjNow(); return G.L.length||G.used?G.bal:null; }
   const [y,m]=k.split('-').map(Number), end=`${y+1911}-${pad(m)}-${pad(dimOf(k))}`, endK=d=>!d||String(d)<=end;
   let any=false, bal=0;
   Object.values(state.rv||{}).forEach(x=>{ if(!x||x.del||!(x.at?endK(x.at):x.k<=k)) return; any=true; bal+=Number(x.amt)||0; });
   Object.values(cumAll()).forEach(x=>{ if(x.role!=='n'&&x.role!=='d') return;
     x.recs.forEach(r=>{ const mk=/^m:/.test(r.id)?r.id.slice(2):null; if(r.at?!endK(r.at):(mk?mk>k:true)) return; any=true; bal-=r.amt; }); });
+  guList().forEach(x=>{ if(!endK(x.at)) return; any=true; bal-=x.amt; });   // 公積管理用掉的
   return any?Math.round(bal):null;
 }
 function mgrOf(b,k,ca){
@@ -2565,6 +2571,53 @@ function rvAdd(b,i){
   state.rv['R'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)]={b,k:cur,at,amt,to,note,t:Date.now()};
   delete rvDraft[b]; if(i!=='d') ui['mg:'+b]=true; if(document.activeElement&&document.activeElement.blur) document.activeElement.blur();
   saveState(); renderAll(); if(i==='d') showRv(b);
+}
+// ---------- 公積管理（2026-12-19 主任）----------
+// 公積累積到一定程度可能回撥、拿來買東西、給內科NP（例 500）…：每一筆記在 state.gu，跟著加密同步；
+// 公積點數（gjNow 的 bal、主畫面那塊磚、折線圖）＝原本的公積（歷來給的－歷來確認的）－這裡用掉的
+const GU_KIND={back:'回撥',buy:'買東西',np:'給內科NP',other:'其他'}, GU_DEF={np:500};
+function guList(){ return Object.keys(state.gu||{}).map(id=>Object.assign({id},state.gu[id])).filter(x=>x&&!x.del&&Number(x.amt)>0)
+  .map(x=>Object.assign(x,{amt:Math.round(Number(x.amt))})).sort((x,y)=>String(y.at).localeCompare(String(x.at))||(y.t||0)-(x.t||0)); }
+let guKindSel='back';
+function renderGj(){
+  const el=$('gj-view'); if(!el) return;
+  if(el.contains(document.activeElement)&&/^(INPUT|SELECT)$/.test(document.activeElement.tagName)) return;   // 正在打字就不重畫
+  const G=gjNow(), L=guList(), neg=v=>v<0?`<span class="bad">${fmt(v)}</span>`:fmt(v);
+  const byK={}; L.forEach(x=>{ const k=GU_KIND[x.kind]?x.kind:'other'; byK[k]=(byK[k]||0)+x.amt; });
+  $('card-gj').querySelector('summary').textContent='💰 公積管理（剩 '+fmt(G.bal)+'）';
+  const kOpt=Object.keys(GU_KIND).map(k=>`<option value="${k}"${k===guKindSel?' selected':''}>${GU_KIND[k]}</option>`).join('');
+  el.innerHTML=`<div class="tiles">
+      <div class="tile${G.bal<0?' due':''}"><div class="l">公積點數（剩下）</div><div class="v">${fmt(G.bal)}</div><div class="s">累積 ${fmt(G.raw)}・已用 ${fmt(G.used)}</div></div>
+      <div class="tile"><div class="l">已用</div><div class="v${G.used?'':' mut'}">${G.used?fmt(G.used):'—'}</div>
+        <div class="s">${Object.keys(GU_KIND).filter(k=>byK[k]).map(k=>`${GU_KIND[k]} ${fmt(byK[k])}`).join('・')||'還沒記'}</div></div>
+    </div>
+    <h3>記一筆</h3>
+    <div class="row">
+      <label>用途 <select id="gu-kind" data-act="gu-kind">${kOpt}</select></label>
+      <label>點數 <input type="number" id="gu-amt" min="0" step="1" inputmode="numeric" style="width:110px" value="${GU_DEF[guKindSel]||''}"></label>
+      <label>日期 <input type="date" id="gu-at" value="${today()}"></label>
+      <label>備註 <input type="text" id="gu-note" style="width:160px" placeholder="例：買什麼、給誰"></label>
+      <button class="btn" data-act="gu-add">記下</button></div>`+
+    (L.length?`<div class="tw" style="margin-top:12px"><table><thead><tr><th class="l">日期</th><th class="l">用途</th><th>點數</th><th class="l">備註</th><th></th></tr></thead><tbody>`+
+      L.map(x=>`<tr><td class="l">${esc(x.at)}</td><td class="l">${esc(GU_KIND[x.kind]||'其他')}</td><td class="n">${fmt(x.amt)}</td><td class="l" style="white-space:normal">${esc(x.note||'')}</td>`+
+        `<td class="n"><button class="btn mini ghost" data-act="gu-del" data-id="${esc(x.id)}">刪除</button></td></tr>`).join('')+
+      `<tr class="tot"><td class="l">合計</td><td></td><td class="n">${neg(G.used)}</td><td></td><td></td></tr></tbody></table></div>`
+    :'<div class="mut" style="margin-top:10px">還沒有用過公積。</div>');
+}
+function guKind(k){ guKindSel=GU_KIND[k]?k:'other'; const a=$('gu-amt'); if(a&&(!a.value||Object.values(GU_DEF).includes(Number(a.value)))) a.value=GU_DEF[guKindSel]||''; }
+function guAdd(){
+  const k=$('gu-kind').value, amt=Math.round(Number(String($('gu-amt').value).replace(/,/g,''))), at=$('gu-at').value||today(), note=String($('gu-note').value||'').trim();
+  if(!(amt>0)){ alert('請輸入點數。'); $('gu-amt').focus(); return; }
+  const G=gjNow();
+  if(amt>G.bal&&!confirm(`公積只剩 ${fmt(G.bal)}，這筆 ${fmt(amt)} 記下去會變成 ${fmt(G.bal-amt)}。\n還是要記嗎？`)) return;
+  state.gu['G'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)]={at,kind:k,amt,note,t:Date.now()};
+  guKindSel=k; if(document.activeElement&&document.activeElement.blur) document.activeElement.blur();
+  saveState(); renderAll();
+}
+function guDel(id){
+  const x=state.gu[id]; if(!x||x.del) return;
+  if(!confirm(`刪除這筆公積用途？\n\n${x.at}・${GU_KIND[x.kind]||'其他'}・${fmt(x.amt)} 點${x.note?`\n備註：${x.note}`:''}`)) return;
+  state.gu[id]={del:1,t:Date.now()}; saveState(); renderAll();
 }
 function rvDel(id){
   const x=state.rv[id]; if(!x||x.del) return;
@@ -2729,7 +2782,7 @@ function buildPayload(){
   Object.assign(rates,liveRates());
   Object.keys(state.pay).forEach(k=>{ const pm=state.pay[k]; if(!pm||(!Object.keys(pm.paid||{}).length&&!pm.cfgT)) return;
     pay[k]={paid:pm.paid||{},cfg:pm.cfg||null,cfgT:pm.cfgT||0}; });
-  return {v:1,cfg:{rates,tR:c.tR||0,sharers:c.sharers,tS:c.tS||0,url:sheetUrl(),tU:c.tU||0,views:c.views||{},rateSets:c.rateSets||{},hist:c.hist||{},big:c.big||{on:true,min:5000,t:0},brand:c.brand||null,lock:c.lock||null,bShare:c.bShare||null,cap:c.cap||null,mgr:c.mgr||null,sec:c.sec||null,xs:c.xs||{}},pay,led:state.led||{},rv:state.rv||{}};
+  return {v:1,cfg:{rates,tR:c.tR||0,sharers:c.sharers,tS:c.tS||0,url:sheetUrl(),tU:c.tU||0,views:c.views||{},rateSets:c.rateSets||{},hist:c.hist||{},big:c.big||{on:true,min:5000,t:0},brand:c.brand||null,lock:c.lock||null,bShare:c.bShare||null,cap:c.cap||null,mgr:c.mgr||null,sec:c.sec||null,xs:c.xs||{}},pay,led:state.led||{},rv:state.rv||{},gu:state.gu||{}};
 }
 const rateSum=r=>r?FIELDS.reduce((t,f)=>t+(Number(r[f])||0),0):0;
 // 本機設定檔（sheet-config.js）的預設值新增了欄位（例如後來才加的科部）時，把還沒填過的欄位補成明確數字、
@@ -2787,6 +2840,8 @@ function mergeRemote(rm){
   if(rc.brand&&rc.brand.m&&(rc.brand.t||0)>((c.brand&&c.brand.t)||0)){ c.brand=Object.assign({},rc.brand,{m:Object.assign({},rc.brand.m)}); ch=true; }   // 各品項的廠牌：整份看修改時間（sp＝已經拆成自己一組的品項，見 applySplit）
   if(rc.mgr&&rc.mgr.m&&(rc.mgr.t||0)>((c.mgr&&c.mgr.t)||0)){ c.mgr={m:Object.assign({},rc.mgr.m),t:rc.mgr.t}; ch=true; }   // 哪些廠牌有管理卡
   if(rc.bOrd&&Array.isArray(rc.bOrd.o)&&(rc.bOrd.t||0)>((c.bOrd&&c.bOrd.t)||0)){ c.bOrd={o:rc.bOrd.o.slice(),t:rc.bOrd.t}; ch=true; }   // 廠牌順序：整份看修改時間
+  state.gu=state.gu||{};
+  Object.keys(rm.gu||{}).forEach(id=>{ const a=rm.gu[id], b=state.gu[id]; if(a&&(!b||(a.t||0)>(b.t||0))){ state.gu[id]=a; ch=true; } });   // 公積管理：逐筆看修改時間
   state.rv=state.rv||{};
   Object.keys(rm.rv||{}).forEach(id=>{ const a=rm.rv[id], b=state.rv[id]; if(a&&(!b||(a.t||0)>(b.t||0))){ state.rv[id]=a; ch=true; } });   // 廠牌給的點數：逐筆看修改時間
   if(rc.bShare&&rc.bShare.m&&(rc.bShare.t||0)>((c.bShare&&c.bShare.t)||0)){ c.bShare={m:clone(rc.bShare.m),t:rc.bShare.t}; ch=true; }   // 各廠牌自己的平分名單
@@ -3371,7 +3426,7 @@ function unpaidFrom(x,b){
 // 上次給：最近一筆有這個廠牌的確認紀錄（各廠牌分開記的才算）
 function lastGive(x,b){ for(let i=x.recs.length-1;i>=0;i--){ const r=x.recs[i], v=r.b&&Number(r.b[b]); if(v>0) return {v,at:r.at}; } return null; }
 function renderMe(ks){
-  ['card-rates','card-cfg','sync-st'].forEach(id=>{ $(id).style.display='none'; });
+  ['card-gj','card-rates','card-cfg','sync-st'].forEach(id=>{ $(id).style.display='none'; });
   const top=$('month-top'), el=$('month-view'), name=viewInfo&&viewInfo.name;
   // 標題固定「我的點數」；是誰的連結看月份後面的全名（使用者試過用名字最後一個字當標題，覺得不好看）
   document.title='我的點數';
@@ -3524,6 +3579,9 @@ function act(a,t,ev){
     const el=$('rv-row-'+i); if(el) el.scrollIntoView({behavior:'smooth',block:'center'});
     const inp=$('rv-amt-'+i); if(inp) inp.focus({preventScroll:true}); }
   else if(a==='rv-add') rvAdd(t.dataset.b,t.dataset.i);
+  else if(a==='gu-add') guAdd();
+  else if(a==='gu-del') guDel(t.dataset.id);
+  else if(a==='gu-kind'&&ev==='change') guKind(t.value);
   else if(a==='xs-save') xsSave(t.dataset.b,t.dataset.i);
   else if(a==='rv-dlg') showRv(t.dataset.b);
   else if(a==='rv-del') rvDel(t.dataset.id);
@@ -3678,7 +3736,7 @@ function act(a,t,ev){
       // 開著雲端同步時，雲端（別台裝置）上較新的內容才不會又併回來
       c.tR=c.tS=now;
       const restore=(curO,bak)=>{ Object.keys(bak).forEach(k=>{ if(bak[k]) bak[k].t=now; }); Object.keys(curO||{}).forEach(k=>{ if(!bak[k]) bak[k]={del:1,t:now}; }); };
-      restore(old.cfg.rateSets,c.rateSets); restore(old.cfg.hist,c.hist); restore(old.cfg.xs,c.xs); restore(old.led,s2.led); restore(old.rv,s2.rv);
+      restore(old.cfg.rateSets,c.rateSets); restore(old.cfg.hist,c.hist); restore(old.cfg.xs,c.xs); restore(old.led,s2.led); restore(old.rv,s2.rv); restore(old.gu,s2.gu);
       c.brand=Object.assign({},c.brand,{m:Object.assign({},(c.brand&&c.brand.m)||{}),t:now});
       if(c.mgr) c.mgr=Object.assign({},c.mgr,{t:now});
       c.big=Object.assign({on:true,min:5000},c.big,{t:now});
