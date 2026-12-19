@@ -2589,7 +2589,7 @@ function guAuto(ca){
     X.to.forEach(nm=>{ const x=ca['n|'+nm]; if(!x) return;
       const got=bs.reduce((t,b)=>t+(((x.aB[k]||{})[b])||0),0), amt=Math.round(got*part); if(!(amt>0)) return;
       const rs=x.recs.filter(r=>r.b?bs.some(b=>Number(r.b[b])>0):true), at=(rs.length?rs[rs.length-1].at:'')||'';
-      out.push({id:'auto:'+k+':'+nm,auto:1,at,kind:'np',amt,k,name:nm,got,note:`${nm}・${keyLabel(k)}（確認 ${fmt(got)}，其中 ${fmt(amt)} 公積出）`}); }); });
+      out.push({id:'auto:'+k+':'+nm,auto:1,at,kind:'np',amt,k,name:nm,got,note:`${+k.split('-')[1]}月確認 ${fmt(got)}`}); }); });
   return out;
 }
 let guKindSel='back';
@@ -2614,7 +2614,7 @@ function renderGj(){
       <label>備註 <input type="text" id="gu-note" style="width:160px" placeholder="例：買什麼、給誰"></label>
       <button class="btn" data-act="gu-add">記下</button></div>`+
     (L.length?`<div class="tw" style="margin-top:12px"><table><thead><tr><th class="l">日期</th><th class="l">用途</th><th>點數</th><th class="l">備註</th><th></th></tr></thead><tbody>`+
-      L.map(x=>`<tr><td class="l">${esc(x.at)}</td><td class="l">${esc(GU_KIND[x.kind]||'其他')}${x.auto?' <span class="mut">（自動）</span>':''}</td><td class="n">${fmt(x.amt)}</td><td class="l" style="white-space:normal">${esc(x.note||'')}</td>`+
+      L.map(x=>`<tr><td class="l">${esc(shortDate(x.at)||x.at)}</td><td class="l" style="white-space:normal">${esc(GU_KIND[x.kind]||'其他')}${x.auto?`・${esc(x.name)}<div class="mut" style="font-size:12px">自動</div>`:''}</td><td class="n">${fmt(x.amt)}</td><td class="l" style="white-space:normal">${esc(x.note||'')}</td>`+
         `<td class="n">${x.auto?'':`<button class="btn mini ghost" data-act="gu-del" data-id="${esc(x.id)}">刪除</button>`}</td></tr>`).join('')+
       `<tr class="tot"><td class="l">合計</td><td></td><td class="n">${neg(usedA)}</td><td></td><td></td></tr></tbody></table></div>`+
       (G.auto?'<div class="mut" style="margin-top:6px;font-size:13px">「給內科NP（自動）」是確認給內科專師時自動帶進來的（一個月固定裡從公積出的那一部分）；確認時公積就已經扣了，不會再扣一次。取消那筆確認，這一列就會跟著不見。</div>':'')
