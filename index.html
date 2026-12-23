@@ -264,6 +264,10 @@ input[type=password]{font:inherit;font-size:15px;border:1px solid #c7d2df;border
 .lock{position:fixed;inset:0;z-index:100;background:var(--navy-dark);display:none;align-items:center;justify-content:center;padding:20px}
 .lock.on{display:flex}
 html.locked{overflow:hidden}
+/* 月份列偶爾浮到畫面中間（2026-12-23 主任）：彈出視窗開著時鎖住底下的頁面；--vvy＝iPhone 可視範圍偏掉多少，月份列、視窗跟著移回來（平常是 0） */
+@media (pointer:coarse){html.dlgon{overflow:hidden}}
+.mask{overscroll-behavior:contain}
+html.vvoff :is(#monthbar,.mpick,.mask){transform:translateY(var(--vvy,0px))}
 html.locked body>*:not(#lockscr){visibility:hidden}
 .lockbox{background:#fff;border-radius:16px;padding:26px 22px 18px;width:100%;max-width:330px;text-align:center;box-shadow:0 10px 40px rgba(0,0,0,.35)}
 .lock.cv .lockbox{background:transparent;box-shadow:none;color:#fff}
@@ -357,7 +361,7 @@ if(location.protocol==='file:'||/^(localhost|127\.0\.0\.1)$/.test(location.hostn
 // 只下載 序／日期／品項數量／專師／醫師 欄，其他欄位不下載、不儲存。
 // ============================================================
 const LS='erCommission_v1';
-const APP_VER='2026.12.23';
+const APP_VER='2026.12.23b';
 const PUBLIC_URL='https://leo005741010-byte.github.io/er-points/';   // 本機檔（file://）產生連結時用
 // ---- 個人查看模式 ----
 // 專師用的入口是 me.html（它載入這同一份程式、但先設 window.VIEW_ONLY）：只顯示本人的點數，
@@ -3260,7 +3264,8 @@ function renderLock(){
   const on=locked||covered;
   document.documentElement.classList.toggle('locked',on);
   el.classList.toggle('on',on); el.classList.toggle('cv',on&&!locked);
-  if(!on){ el.innerHTML=''; el.dataset.m=''; return; }
+  if(!on){ if(el.contains(document.activeElement)) document.activeElement.blur();   // 先收鍵盤再拿掉密碼框，不然 iPhone 的畫面會停在被鍵盤推上去的位置
+    el.innerHTML=''; el.dataset.m=''; return; }
   const title=VIEW?'我的點數':'急診點數', mode=locked?lockMode:'cover';
   if(el.dataset.m===mode) return;   // 同一個畫面不重畫（正在輸入的不會被清掉）
   el.dataset.m=mode;
@@ -3879,6 +3884,34 @@ function act(a,t,ev){
     });
   }
 }
+// ---- 彈出視窗鎖住底下的頁面、畫面偏掉時歸位（2026-12-23 主任：按了長條圖上下滑後，月份列浮到畫面中間）----
+(function(){
+  const mask=$('mask'), root=document.documentElement, vv=window.visualViewport;
+  const typing=()=>{ const a=document.activeElement; return !!a&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName); };
+  const off=()=>vv&&Math.abs(vv.scale-1)<0.02&&!typing()?Math.max(0,Math.round(vv.offsetTop)):0;   // 兩指放大、正在打字時的位移是正常的，不管
+  const put=o=>{ root.classList.toggle('vvoff',o>1); if(o>1) root.style.setProperty('--vvy',o+'px'); else root.style.removeProperty('--vvy'); };
+  const nudge=()=>{ const y=window.scrollY; window.scrollTo(0,y>0?y-1:1); window.scrollTo(0,y); };   // 捲 1 點再捲回來，讓 iPhone 重算位置
+  let tm=0, tried=false;   // tried＝這次偏移已經試過微捲（微捲也會觸發 scroll，不記的話會一直重來）
+  const settle=()=>{ const o=off(); if(o<=1){ tried=false; return put(0); }
+    if(tried) return put(o); tried=true; nudge(); clearTimeout(tm); tm=setTimeout(settle,150); };   // 先試著讓它自己歸位；不行就把固定的列移回來
+  const check=()=>{ if(off()<=1) put(0); clearTimeout(tm); tm=setTimeout(settle,200); };   // 手停下來才處理
+  if(vv){ vv.addEventListener('resize',check); vv.addEventListener('scroll',check);
+    ['focusout','touchend'].forEach(ev=>document.addEventListener(ev,check,{passive:true}));
+    window.addEventListener('scroll',check,{passive:true}); window.addEventListener('pageshow',check); document.addEventListener('visibilitychange',check); }
+  let was=false;
+  new MutationObserver(()=>{ const on=mask.classList.contains('on'); if(on===was) return; was=on; root.classList.toggle('dlgon',on); check(); }).observe(mask,{attributes:true,attributeFilter:['class']});
+  // 視窗沒有東西可以捲時，上下滑不要傳到底下的頁面（左右滑表格、兩指放大照常）
+  let sx=0, sy=0;
+  mask.addEventListener('touchstart',e=>{ sx=e.touches[0].clientX; sy=e.touches[0].clientY; },{passive:true});
+  mask.addEventListener('touchmove',e=>{
+    if(e.touches.length>1||!e.cancelable||(vv&&vv.scale>1.02)) return;
+    const dx=e.touches[0].clientX-sx, dy=e.touches[0].clientY-sy; if(Math.abs(dy)<=Math.abs(dx)) return;
+    for(let n=e.target;n&&n.nodeType===1;n=n.parentElement){
+      if(n.scrollHeight>n.clientHeight+1&&/auto|scroll/.test(getComputedStyle(n).overflowY)&&(dy>0?n.scrollTop>0:n.scrollTop+n.clientHeight<n.scrollHeight-1)) return;
+      if(n===mask) break; }
+    e.preventDefault();
+  },{passive:false});
+})();
 document.addEventListener('click',e=>{
   if(e.target===$('mask')){ $('mask').classList.remove('on'); return; }
   if(pickOpen&&!e.target.closest('#mpick')&&!e.target.closest('#monthbar')){ pickOpen=false; $('mpick').classList.remove('on'); }   // 點月份選單外面＝收起來
