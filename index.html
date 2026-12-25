@@ -107,6 +107,11 @@ details.card[open]>summary{margin-bottom:12px}
 .tile .l{font-size:12.5px;color:var(--mut)}
 .tile .v{font-size:25px;font-weight:700;color:var(--navy-dark);font-variant-numeric:tabular-nums;line-height:1.25}
 .tile .s{font-size:12.5px;color:var(--mut)}
+.tile:not(.big) .v{font-variant-numeric:proportional-nums}   /* 靠左的大數字：等寬數字的「1」左邊會多一塊空白，和上下的字對不齊 */
+.tile .cmp{display:grid;grid-template-columns:auto auto;justify-content:space-between;column-gap:8px;text-align:left}   /* 磚裡的多行小字：名稱靠左、數字靠右對齊 */
+.tile.big .cmp{justify-content:center}
+.tile .cmp>b{font-weight:400;text-align:right;white-space:nowrap}
+.tile .cmp>.w{grid-column:1/-1;text-align:center}
 .tile.ok .v{color:var(--ok)}.tile.due .v{color:var(--bad)}
 .tiles.sales{grid-template-columns:repeat(2,minmax(0,1fr))}
 .today{font:inherit;width:100%;display:flex;align-items:center;gap:12px;flex-wrap:wrap;text-align:left;cursor:pointer;margin-bottom:12px;
@@ -361,7 +366,7 @@ if(location.protocol==='file:'||/^(localhost|127\.0\.0\.1)$/.test(location.hostn
 // 只下載 序／日期／品項數量／專師／醫師 欄，其他欄位不下載、不儲存。
 // ============================================================
 const LS='erCommission_v1';
-const APP_VER='2026.12.23b';
+const APP_VER='2026.12.26';
 const PUBLIC_URL='https://leo005741010-byte.github.io/er-points/';   // 本機檔（file://）產生連結時用
 // ---- 個人查看模式 ----
 // 專師用的入口是 me.html（它載入這同一份程式、但先設 window.VIEW_ONLY）：只顯示本人的點數，
@@ -1496,16 +1501,16 @@ function renderMonth(){
   }
   h+=`<div class="tiles sales">
     <div class="tile big clk" data-act="trend" data-m="sales" role="button"><span class="tg">📈</span><div class="v">${fmt(c.sales)}</div><div class="l">品項總點數</div>
-      <div class="s">${vsPrevHtml('sales',cur)}</div>${projHtml('sales',cur)?`<div class="s">${projHtml('sales',cur)}</div>`:''}</div>
+      ${cmpHtml('sales',cur)}</div>
     <div class="tile big clk" data-act="trend" data-m="units" role="button"><span class="tg">📈</span><div class="v">${c.units}</div><div class="l">總件數</div>
-      <div class="s">${vsPrevHtml('units',cur)}</div>${projHtml('units',cur)?`<div class="s">${projHtml('units',cur)}</div>`:''}</div>
+      ${cmpHtml('units',cur)}</div>
   </div>`;
   // 公積點數（各廠牌合併一塊）：2026-12-13 主任：＝歷來給的點數全部－歷來確認的點數全部，用最新的，每個月都顯示一樣（見 gjNow）。
   // 2026-12-12 主任：這一排只留公積點數——總點數、各廠牌總點數、各廠牌給的點數、還沒確認拿掉
   // （給的點數在各廠牌管理卡記；每個人還沒確認的在醫師管理、專師管理）
   const GJ=gjNow(ca), gjL=GJ.L, gjT=GJ.bal;
   const gjTile=gjL.length||GJ.used?`<div class="tile clk${gjT<0?' due':''}" data-act="trend" data-m="gj" role="button"><span class="tg">📈</span><div class="l">公積點數</div><div class="v">${fmt(gjT)}</div>`+
-      `<div class="s">${gjL.map(x=>`${esc(bLabel(x.b))} ${fmt(x.bal)}`).concat(GJ.used?[`已用 ${fmt(GJ.used)}`]:[]).join('・')}</div></div>`
+      `<div class="s cmp">${gjL.map(x=>`<span>${esc(bLabel(x.b))}</span><b>${fmt(x.bal)}</b>`).concat(GJ.used?[`<span>已用</span><b>${fmt(GJ.used)}</b>`]:[]).join('')}</div></div>`
     :`<div class="tile"><div class="l">公積點數</div><div class="v mut">—</div><div class="s">還沒記給的點數</div></div>`;
   // 各廠牌的品項總點數（每件點數表有選廠牌才有）：緊接在大磚下面；公積點數接在最後一個廠牌右邊（2026-12-14 主任）
   ensureBrandTrend();
@@ -1867,6 +1872,11 @@ function projHtml(m,key){
   const pv=state.data.months[pk]?T.get(pk):(T.hist&&!VIEW&&histOf(pk)?T.hist(pk):null), d=pv==null?null:pctVs(proj,pv);
   const shown=proj>=10000?Math.round(proj/1000)*1000:Math.round(proj);   // 估出來的數字不寫到個位數，免得看起來很準
   return `預估全月約 ${fmt(shown)}${d==null?'':'<br>較上月 '+pctHtml(d)}`;
+}
+// 大磚下面的比較（較上月同期／預估全月／較上月）：一行一個，名稱一欄、數字一欄靠右對齊
+function cmpHtml(m,key){
+  const L=[vsPrevHtml(m,key)].concat(projHtml(m,key).split('<br>')).filter(Boolean);
+  return `<div class="s cmp">${L.map(t=>{ const i=t.indexOf(' '); return i<0?`<span class="w">${t}</span>`:`<span>${t.slice(0,i)}</span><b>${t.slice(i+1)}</b>`; }).join('')}</div>`;
 }
 function cumHtml(m){
   if(!CUM[m]||!cur||!state.data.months[cur]) return '';
