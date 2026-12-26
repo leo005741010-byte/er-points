@@ -166,7 +166,8 @@ details.sec>summary .tag{margin-left:auto}
 .note.warn{background:var(--warnbg);color:var(--warn);border:1px solid #f3d9a4}
 .note.bad{background:var(--badbg);color:var(--bad);border:1px solid #f1b9b3}
 .note.big{background:#fff8e1;color:#5a4300;border:1px solid #f2c94c}
-.note.big .bigt{font-weight:700;margin-bottom:2px}.note.big .bigl{padding:2px 0;font-size:15px}.note.big .bigl small{margin-left:8px;color:var(--mut);font-size:12px}
+.note.big .bigt{font-weight:700;margin-bottom:2px}.note.big .bigl{padding:2px 0;font-size:15px}.note.big .bigl small{margin-left:8px;color:var(--mut);font-size:12px;flex:none}
+.note.big .bigl.one{display:flex;align-items:baseline;white-space:nowrap}.note.big .bigl.one.wr{white-space:normal}   /* 一筆一行，字級由 fitBig() 縮到放得下 */
 .note.info{background:#eaf2fb;color:var(--navy-dark);border:1px solid #c9dcf0}
 .note ul{margin:0;padding-left:20px}
 .tw{overflow-x:auto}
@@ -3005,11 +3006,21 @@ function renderSync(){
 }
 // 頁面最上方的提醒：密碼被更換後的說明、目前密碼太弱要立刻換。正在打字時不重畫
 let _alertsSig=null;
+// 祝賀每筆一行（使用者指定）：放不下就把整張卡的字一起縮小，最小 11px；品項太多、縮到最小還放不下的那筆才換行
+function fitBig(){
+  const ls=[...document.querySelectorAll('#alerts .bigl.one')]; if(!ls.length||!ls[0].clientWidth) return;
+  const size=f=>ls.forEach(l=>{ l.style.fontSize=f+'px'; }), over=()=>ls.filter(l=>l.scrollWidth>l.clientWidth);
+  ls.forEach(l=>l.classList.remove('wr'));
+  size(11); over().forEach(l=>l.classList.add('wr'));   // 這幾筆換行，不拖累其他筆的字級
+  for(let f=15;f>=11;f-=.5){ size(f); if(!over().length) break; }
+}
+// 寬度變了（轉橫、從隱藏變成看得到）才重算
+if(window.ResizeObserver&&$('alerts')){ let w=0; new ResizeObserver(e=>{ const n=e[0].contentRect.width; if(n!==w){ w=n; fitBig(); } }).observe($('alerts')); }
 function renderAlerts(){
   const el=$('alerts'); if(!el) return;
   let h='';
   if(bigNew.length){ const list=bigNew.slice().reverse();   // 新的排前面
-    h+=`<div class="note big"><div class="bigt">🎉 單筆 ${fmt((state.cfg.big||{}).min)} 點以上</div>${list.slice(0,5).map(x=>`<div class="bigl"><b>${esc(bigText(x))}</b><small>${esc(x.r.d)}</small></div>`).join('')}`+
+    h+=`<div class="note big"><div class="bigt">🎉 單筆 ${fmt((state.cfg.big||{}).min)} 點以上</div>${list.slice(0,5).map(x=>`<div class="bigl one"><b>${esc(bigText(x))}</b><small>${esc(x.r.d)}</small></div>`).join('')}`+
       `${list.length>5?`<div class="bigl">…還有 ${list.length-5} 筆</div>`:''}<div class="row" style="margin-top:6px"><button class="btn mini" data-act="big-ok">知道了</button></div></div>`; }
   if(fail) h+=`<div class="note warn">讀不到試算表${state.data.checked?`，目前顯示的是 ${hm(state.data.checked)} 的資料`:''}。　<button class="btn mini outline" data-act="refresh">再試一次</button></div>`;
   if(!VIEW){
@@ -3023,7 +3034,7 @@ function renderAlerts(){
     if(!pinIsNew()&&(sync||sheetUrl())&&window.crypto&&crypto.subtle) h+=`<div class="note bad"><b>⚠ 請更換主任密碼。</b>現在用的還是 12/3 設的 4 位數，網頁檔裡看得到它的雜湊，很快就試得出來。　<button class="btn mini" data-act="sec-pin">更換主任密碼</button></div>`;
   }
   if(h===_alertsSig||(el.contains(document.activeElement)&&document.activeElement.tagName==='INPUT')) return;
-  _alertsSig=h; el.innerHTML=h;
+  _alertsSig=h; el.innerHTML=h; fitBig();
 }
 function schedulePush(){ clearTimeout(_pushTimer); _pushTimer=setTimeout(()=>{ if(sync) syncNow(); publishViews(); },1200); }
 // 讀雲端 → 併進本機 → 本機有雲端沒有的再寫回去。離線或失敗時本機照常可用，下次同步再補
